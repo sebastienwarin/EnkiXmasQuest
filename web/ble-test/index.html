@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Enki | Regie</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="protocol.js"></script>
+  <script defer src="scenes.js"></script>
+  <script defer src="lucide.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">E</span><div><strong>ENKI</strong><span>Regie des objets</span></div></div>
+    <span id="connection-state" class="connection-state" role="status">Deconnecte</span>
+  </header>
+  <main>
+    <section class="connection-band" aria-labelledby="relay-heading">
+      <div><span class="eyebrow" id="relay-heading">Relais Bluetooth</span><h1 id="relay-name">Aucun objet connecte</h1><p><span id="radio-state">Radio non verifiee</span> / <span id="mode-state">Mode inconnu</span></p></div>
+      <button id="connect" type="button"><i data-lucide="bluetooth" aria-hidden="true"></i><span>Connecter</span></button>
+    </section>
+    <p id="message" class="message" role="status" aria-live="polite" hidden></p>
+    <div class="workspace">
+      <div class="controls">
+        <section class="panel" aria-labelledby="mode-heading">
+          <div class="section-title"><h2 id="mode-heading">Mode</h2><span class="destination">Groupe entier</span></div>
+          <div class="mode-actions">
+            <button id="mode-bulb" type="button" data-requires="link"><i data-lucide="lightbulb" aria-hidden="true"></i><span>Ampoule ENKI</span></button>
+            <button id="mode-game" type="button" data-requires="link"><i data-lucide="gamepad-2" aria-hidden="true"></i><span>Jeu</span></button>
+          </div>
+          <p class="hint">Appaire, l'objet redemarre en ampoule ; sinon il demarre le jeu.</p>
+        </section>
+        <section class="panel" aria-labelledby="bulb-heading">
+          <div class="section-title"><h2 id="bulb-heading">Ampoule</h2><span class="destination">Groupe entier</span></div>
+          <p id="bulb-hint" class="hint warning" hidden>Le relais est en mode jeu : passer en mode Ampoule ENKI pour piloter la lumiere.</p>
+          <div class="power-actions">
+            <button id="power-on" type="button" data-requires="bulb"><i data-lucide="power" aria-hidden="true"></i><span>Allumer</span></button>
+            <button id="power-off" type="button" data-requires="bulb"><i data-lucide="power-off" aria-hidden="true"></i><span>Eteindre</span></button>
+          </div>
+          <div class="slider-field">
+            <label for="brightness">Intensite</label><output id="brightness-value" for="brightness">80 %</output>
+            <input id="brightness" type="range" min="0" max="100" step="1" value="80" data-requires="bulb">
+          </div>
+          <div class="light-pickers">
+            <div class="picker">
+              <label class="color-field"><span>Couleur</span><input id="bulb-color" type="color" value="#ff8000" data-requires="bulb"><output id="bulb-color-value" for="bulb-color">#FF8000</output></label>
+              <button id="apply-color" type="button" class="small" data-requires="bulb"><i data-lucide="palette" aria-hidden="true"></i><span>Appliquer</span></button>
+            </div>
+            <div class="picker">
+              <div class="slider-field">
+                <label for="kelvin">Blanc</label><output id="kelvin-value" for="kelvin">2700 K</output>
+                <input id="kelvin" class="kelvin" type="range" min="2200" max="6500" step="100" value="2700" data-requires="bulb">
+              </div>
+              <button id="apply-white" type="button" class="small" data-requires="bulb"><i data-lucide="sun" aria-hidden="true"></i><span>Appliquer</span></button>
+            </div>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="scenes-heading">
+          <div class="section-title"><h2 id="scenes-heading">Scenes ENKI</h2><span>15 scenes</span></div>
+          <div id="scenes" class="scene-grid"></div>
+        </section>
+        <section class="panel" aria-labelledby="commands-heading">
+        <div class="section-title"><h2 id="commands-heading">Animations temporaires</h2><span class="destination">Jeu et ampoule</span></div>
+        <div class="parameters">
+          <label class="color-field"><span>Couleur</span><input id="color" type="color" value="#20c987"><output id="color-value" for="color">#20C987</output></label>
+          <div class="duration-field"><label for="duration">Duree (s)</label><input id="duration" type="number" min="0.5" max="60" step="0.5" value="3" inputmode="decimal"><label class="checkbox"><input id="persistent" type="checkbox"> Continue</label></div>
+        </div>
+        <div id="animations" class="command-grid"></div>
+        <div class="section-title session-title"><h2>Session</h2></div>
+        <div id="session" class="session-actions"></div>
+        </section>
+      </div>
+      <section class="preview" aria-labelledby="preview-heading">
+        <div class="section-title"><h2 id="preview-heading">Apercu local</h2><span>8 x 8</span></div>
+        <div class="matrix-surface"><canvas id="matrix" width="320" height="320" role="img" aria-label="Apercu de la matrice 8 par 8"></canvas></div>
+        <div class="preview-caption"><span id="preview-name">Jeu</span><span id="preview-duration">Au repos</span></div>
+      </section>
+    </div>
+    <section class="journal" aria-labelledby="journal-heading">
+      <div class="section-title"><h2 id="journal-heading">Journal</h2><span id="last-ack">Aucun ordre</span></div>
+      <ol id="events" aria-live="polite"><li class="empty-log">Aucune transmission</li></ol>
+    </section>
+  </main>
+  <footer><span>ENKI XMAS QUEST</span><span>Protocole 01 / BLE + ESP-NOW</span></footer>
+</body>
+</html>

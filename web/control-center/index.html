@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#061a15">
+  <title>Christmas Control Center — ENKI</title>
+  <link rel="stylesheet" href="../admin/team-identity.css">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./final.css">
+  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./audio-ui.mjs"></script>
+</head>
+<body>
+  <div class="forest" aria-hidden="true">
+    <svg class="forest-art" viewBox="0 0 3200 900" preserveAspectRatio="xMidYMax slice">
+      <defs>
+        <linearGradient id="pine-far-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#14402f"/><stop offset="1" stop-color="#0a261c"/>
+        </linearGradient>
+        <linearGradient id="pine-near-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0f3324"/><stop offset="1" stop-color="#051510"/>
+        </linearGradient>
+        <linearGradient id="mist-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0b2a20" stop-opacity="0"/><stop offset="1" stop-color="#04110d" stop-opacity=".95"/>
+        </linearGradient>
+        <radialGradient id="flight-g">
+          <stop offset="0" stop-color="#fffbe8"/><stop offset=".3" stop-color="#ffd98a"/><stop offset="1" stop-color="#f4c66b" stop-opacity="0"/>
+        </radialGradient>
+        <symbol id="pine" viewBox="0 0 200 300">
+          <path d="M100 0 138 70H122L160 140H140L182 215H158L200 285H108V300H92V285H0L42 215H18L60 140H40L78 70H62Z"/>
+        </symbol>
+      </defs>
+      <g class="pine-far">
+        <use href="#pine" x="-60" y="520" width="253" height="380"/>
+        <use href="#pine" x="110" y="470" width="287" height="430"/>
+        <use href="#pine" x="330" y="540" width="240" height="360"/>
+        <use href="#pine" x="560" y="450" width="300" height="450"/>
+        <use href="#pine" x="800" y="560" width="227" height="340"/>
+        <use href="#pine" x="980" y="500" width="267" height="400"/>
+        <use href="#pine" x="1180" y="600" width="200" height="300"/>
+        <use href="#pine" x="1350" y="560" width="227" height="340"/>
+        <use href="#pine" x="1520" y="620" width="187" height="280"/>
+        <use href="#pine" x="1680" y="570" width="220" height="330"/>
+        <use href="#pine" x="1850" y="610" width="193" height="290"/>
+        <use href="#pine" x="1990" y="510" width="260" height="390"/>
+        <use href="#pine" x="2190" y="560" width="227" height="340"/>
+        <use href="#pine" x="2360" y="460" width="293" height="440"/>
+        <use href="#pine" x="2600" y="530" width="247" height="370"/>
+        <use href="#pine" x="2800" y="480" width="280" height="420"/>
+        <use href="#pine" x="3020" y="540" width="240" height="360"/>
+      </g>
+      <g class="forest-lights forest-lights-far">
+        <circle cx="236" cy="640" r="14"/><circle cx="700" cy="610" r="14"/><circle cx="1110" cy="660" r="12"/>
+        <circle cx="1460" cy="700" r="11"/><circle cx="1790" cy="690" r="12"/><circle cx="2120" cy="650" r="13"/>
+        <circle cx="2500" cy="620" r="14"/><circle cx="2930" cy="630" r="14"/><circle cx="1600" cy="760" r="10"/>
+      </g>
+      <g class="pine-near">
+        <use href="#pine" x="-150" y="120" width="520" height="780"/>
+        <use href="#pine" x="200" y="230" width="447" height="670"/>
+        <use href="#pine" x="500" y="150" width="500" height="750"/>
+        <use href="#pine" x="830" y="300" width="400" height="600"/>
+        <use href="#pine" x="1080" y="450" width="300" height="450"/>
+        <use href="#pine" x="1830" y="430" width="313" height="470"/>
+        <use href="#pine" x="1990" y="280" width="413" height="620"/>
+        <use href="#pine" x="2220" y="140" width="507" height="760"/>
+        <use href="#pine" x="2560" y="220" width="453" height="680"/>
+        <use href="#pine" x="2860" y="110" width="527" height="790"/>
+      </g>
+      <g class="forest-lights forest-lights-near">
+        <circle cx="110" cy="330" r="16"/><circle cx="170" cy="560" r="17"/><circle cx="60" cy="760" r="16"/>
+        <circle cx="420" cy="470" r="16"/><circle cx="520" cy="700" r="17"/>
+        <circle cx="750" cy="330" r="16"/><circle cx="690" cy="560" r="17"/><circle cx="860" cy="760" r="16"/>
+        <circle cx="1030" cy="480" r="15"/><circle cx="980" cy="700" r="16"/>
+        <circle cx="1230" cy="600" r="14"/><circle cx="1290" cy="780" r="14"/>
+        <circle cx="1990" cy="590" r="14"/><circle cx="1920" cy="780" r="14"/>
+        <circle cx="2190" cy="460" r="15"/><circle cx="2250" cy="700" r="16"/>
+        <circle cx="2470" cy="330" r="16"/><circle cx="2380" cy="570" r="17"/><circle cx="2560" cy="770" r="16"/>
+        <circle cx="2790" cy="480" r="16"/><circle cx="2700" cy="690" r="17"/>
+        <circle cx="3120" cy="330" r="16"/><circle cx="3060" cy="580" r="17"/><circle cx="3170" cy="760" r="16"/>
+      </g>
+      <rect class="forest-mist" x="-200" y="640" width="3600" height="260"/>
+    </svg>
+    <div class="forest-glow"></div>
+    <div class="snow">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    </div>
+  </div>
+
+  <main id="screen" class="screen" data-scene="waiting">
+    <header class="masthead">
+      <div class="brand">
+        <span class="brand-mark"><img src="./assets/logo.svg" width="85" height="85" alt="ENKI"></span>
+        <div class="brand-text">
+          <p class="brand-name">ENKI · CHRISTMAS QUEST</p>
+          <h1>Le grand sapin connecté</h1>
+        </div>
+      </div>
+      <div id="live-stats" class="live-stats" aria-label="Buddies connectés" hidden>
+        <div class="stat"><strong id="registered">—</strong><span>Buddies inscrits</span></div>
+        <div class="stat"><strong id="online">—</strong><span>En ligne</span></div>
+        <div id="validated-metric" class="stat stat-words" hidden><strong id="validated">—</strong><span>Mots trouvés</span></div>
+      </div>
+      <div class="live" role="status">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="connection">Synchronisation…</span>
+      </div>
+    </header>
+
+    <section id="stage-panel" class="stage" aria-labelledby="phase-heading">
+      <div class="hero-tree" aria-hidden="true">
+        <svg viewBox="0 0 600 760">
+          <defs>
+            <radialGradient id="hero-halo-g">
+              <stop offset="0" stop-color="#f4c66b" stop-opacity=".42"/>
+              <stop offset=".55" stop-color="#f4c66b" stop-opacity=".1"/>
+              <stop offset="1" stop-color="#f4c66b" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="hero-green-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#2a7d57"/><stop offset=".55" stop-color="#145238"/><stop offset="1" stop-color="#0a2e21"/>
+            </linearGradient>
+            <radialGradient id="bulb-g">
+              <stop offset="0" stop-color="#ffffff"/><stop offset=".28" stop-color="#ffe9a8"/>
+              <stop offset=".6" stop-color="#f4c66b" stop-opacity=".45"/><stop offset="1" stop-color="#f4c66b" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <circle class="hero-halo" cx="300" cy="400" r="330"/>
+          <path class="hero-tier" d="M300 120 392 270H352L452 430H404L522 620H78L196 430H148L248 270H208Z"/>
+          <path class="hero-garland" d="M226 236Q300 268 376 232"/>
+          <path class="hero-garland" d="M178 394Q300 446 424 388"/>
+          <path class="hero-garland" d="M118 570Q300 632 486 562"/>
+          <rect class="hero-trunk" x="274" y="620" width="52" height="58" rx="6"/>
+          <g id="hero-lights" class="hero-lights"></g>
+          <circle class="hero-star-glow" cx="300" cy="96" r="78"/>
+          <image class="hero-star" href="./assets/logo.svg" x="225" y="21" width="150" height="150"/>
+        </svg>
+      </div>
+      <div class="stage-copy">
+        <p id="stage-kicker" class="stage-kicker" hidden></p>
+        <h2 id="phase-heading">La magie de Noël se prépare…</h2>
+        <p id="stage-caption" class="stage-caption">La partie commencera bientôt.</p>
+      </div>
+    </section>
+
+    <section id="qr-panel" class="qr-panel" hidden aria-labelledby="qr-heading">
+      <h2 id="qr-heading">Vous avez trouvé votre équipe ? Scannez pour découvrir la suite !</h2>
+      <div class="qr-frame">
+        <img id="team-qr" src="./assets/team-qr.png" width="512" height="512" alt="QR code vers la page Team">
+      </div>
+      <a href="https://quest.example.com/team/">https://quest.example.com/team/</a>
+      <p id="qr-error" class="qr-error" role="status"></p>
+    </section>
+
+    <section id="teams-section" class="teams-section" aria-labelledby="teams-heading" hidden>
+      <div class="section-heading">
+        <h2 id="teams-heading">Les équipes</h2>
+        <p id="team-summary"></p>
+      </div>
+      <div id="teams" class="team-grid" data-count="0" aria-live="polite"></div>
+    </section>
+
+    <section id="race-section" class="race-section" hidden aria-label="Championnat des traîneaux">
+      <svg class="race-defs" width="0" height="0" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="race-sleigh-body" x2=".2" y2="1">
+            <stop stop-color="#fff8e8"/><stop offset="1" stop-color="#173f39"/>
+          </linearGradient>
+          <symbol id="race-sleigh" viewBox="0 0 220 130">
+            <path d="M24 111h145q31 0 38-25" fill="none" stroke="#f4c66b" stroke-width="6" stroke-linecap="round"/>
+            <path d="m55 91-8 19m116-19 8 19" stroke="#f4c66b" stroke-width="5"/>
+            <path d="M26 50q24 1 32 28h89q18-1 29-34l15 5q-5 47-42 48H55Q32 95 26 50Z" fill="url(#race-sleigh-body)" stroke="#fff4d6" stroke-width="2"/>
+            <path d="M60 78h87" stroke="#f4c66b" stroke-width="3"/>
+            <path d="M63 40h48v36H63z" fill="#204b3f" stroke="#f4c66b" stroke-width="2"/>
+            <path d="M87 40v36m-24-20h48" stroke="#f4c66b" stroke-width="4"/>
+            <path d="m114 48 32-6 7 32-33 4Z" fill="currentColor" stroke="#fff4d6" stroke-width="2"/>
+            <path d="m128 45 7 31m-19-15 33-5" stroke="#fff4d6" stroke-width="3"/>
+            <path d="M74 39q-18-19-20-4 0 8 20 4Zm12 0q18-19 20-4 0 8-20 4Z" fill="none" stroke="#f4c66b" stroke-width="3"/>
+            <path d="m41 78 7 5m111-2 7-5" stroke="#fff4d6" stroke-width="2"/>
+            <path d="M173 16v53" stroke="#fff4d6" stroke-width="3"/>
+            <path d="M174 17h31l-9 10 9 10h-31Z" fill="currentColor" stroke="#fff4d6" stroke-width="2"/>
+            <path d="m47 66 2-6 2 6 6 2-6 2-2 6-2-6-6-2Z" fill="#f4c66b"/>
+          </symbol>
+        </defs>
+      </svg>
+      <div id="race-transition-layer" class="race-transition-layer" aria-hidden="true" hidden>
+        <i id="race-transition-shape-1" class="race-transition-shape"></i>
+        <i id="race-transition-shape-2" class="race-transition-shape"></i>
+      </div>
+      <div class="race-sparks" aria-hidden="true">
+        <span class="race-burst"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="race-burst"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="race-burst"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+      <div id="race-heading" class="race-heading">
+        <div>
+          <p id="race-summary"></p><h2 id="race-status"></h2><p id="race-caption" class="race-caption"></p>
+          <p id="race-start-signal" class="race-start-signal" role="status" hidden>C’EST PARTI !</p>
+        </div>
+        <p id="race-tag" class="race-tag"></p>
+        <strong id="race-clock" class="race-clock" hidden></strong>
+      </div>
+      <p id="race-result" class="race-result" role="status"></p>
+      <p id="race-notice" class="race-notice" role="status"></p>
+      <div id="race-lanes" class="race-lanes"></div>
+      <p class="race-legend" aria-hidden="true"><span>OK · validé</span><span>À VOUS · symbole attendu</span><span>? · encore masqué</span></p>
+      <div id="race-overview" class="race-overview" hidden>
+        <section id="race-standing-panel">
+          <h3 id="race-standing-title">Classement provisoire</h3>
+          <p class="race-standings-head" aria-hidden="true"><span>Rang</span><span>Équipe</span><span>Points</span><span>Joués</span></p>
+          <div id="race-standings" class="race-standings"></div>
+        </section>
+        <section id="race-next-panel" class="race-next-panel">
+          <h3 id="race-next-title">La suite du championnat</h3>
+          <div id="race-podium" class="race-podium"></div>
+          <div id="race-calendar" class="race-calendar"></div>
+          <p id="race-recap" class="race-recap"></p>
+        </section>
+      </div>
+      <div class="race-controls">
+        <button id="race-last-result" class="recovery-control" type="button" hidden>Voir le dernier résultat</button>
+        <button id="race-show-standings" class="recovery-control" type="button" hidden>Voir le classement</button>
+      </div>
+    </section>
+
+    <section id="final-section" class="final-section" hidden aria-label="Illumine Noël">
+      <div class="final-atmosphere" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <div id="final-glitter" class="final-glitter" aria-hidden="true"></div>
+      <div id="final-copy" class="final-copy">
+        <p class="final-kicker"><span>03</span> Le grand final</p>
+        <div class="final-story">
+          <div class="final-messages" aria-live="polite">
+            <h2 id="final-heading-one"></h2>
+            <h2 id="final-heading-two" aria-hidden="true"></h2>
+          </div>
+          <p id="final-countdown" class="final-countdown" role="status" hidden></p>
+        </div>
+        <p id="final-instruction" class="final-instruction" hidden></p>
+      </div>
+      <div id="final-progress" class="final-progress" hidden>
+        <div class="final-progress-head">
+          <p id="final-progress-message" class="final-progress-message"></p>
+          <p id="final-buddy-counter" class="final-buddy-counter">
+            <span class="final-buddy-values">
+              <strong id="final-buddy-count" class="final-buddy-count"></strong>
+              <span aria-hidden="true"> / </span>
+              <span id="final-buddy-total" class="final-buddy-total"></span>
+            </span>
+            <span id="final-buddy-label" class="final-buddy-label">Buddies validés</span>
+          </p>
+        </div>
+        <div id="final-progress-bar" class="final-progress-bar" role="progressbar"
+          aria-label="Progression collective" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span id="final-progress-fill" class="final-progress-fill" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div id="final-tree" class="final-tree" aria-hidden="true">
+        <svg viewBox="0 0 620 900" role="presentation">
+          <defs>
+            <radialGradient id="final-halo-gradient">
+              <stop stop-color="#f8d77f" stop-opacity=".48"/>
+              <stop offset=".48" stop-color="#d8ae57" stop-opacity=".13"/>
+              <stop offset="1" stop-color="#d8ae57" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="final-pine-gradient" x1="0" x2="1" y1="0" y2="1">
+              <stop stop-color="#286c4b"/><stop offset=".48" stop-color="#164b35"/>
+              <stop offset="1" stop-color="#092b20"/>
+            </linearGradient>
+            <linearGradient id="final-star-gradient" x1="0" y1="0" x2="1" y2="1">
+              <stop stop-color="#fffbe0"/><stop offset=".4" stop-color="#ffdc86"/>
+              <stop offset="1" stop-color="#d79c39"/>
+            </linearGradient>
+          </defs>
+          <circle class="final-tree-halo" cx="310" cy="447" r="330"/>
+          <ellipse class="final-tree-ground" cx="310" cy="822" rx="230" ry="30"/>
+          <path class="final-tree-trunk" d="M282 746h56v69q-28 15-56 0Z"/>
+          <path class="final-tree-outline" d="M310 124
+            Q339 192 386 258l-20-4q36 67 77 112l-26-5q50 79 92 126l-31-5
+            q50 89 91 136l-33-4q35 70 52 126Q310 814 32 740q17-56 52-126l-33 4
+            q41-47 91-136l-31 5q42-47 92-126l-26 5q41-45 77-112l-20 4Q281 192 310 124Z"/>
+          <path class="final-tree-tier tier-one" d="M310 139q-27 69-72 129 72 26 144 0-45-60-72-129Z"/>
+          <path class="final-tree-tier tier-two" d="M310 225q-41 85-105 150 105 36 210 0-64-65-105-150Z"/>
+          <path class="final-tree-tier tier-three" d="M310 323q-56 105-143 184 143 43 286 0-87-79-143-184Z"/>
+          <path class="final-tree-tier tier-four" d="M310 437q-75 135-190 225 190 49 380 0-115-90-190-225Z"/>
+          <path class="final-tree-tier tier-five" d="M310 568Q202 691 69 749q241 69 482 0-133-58-241-181Z"/>
+          <g class="final-garlands">
+            <path class="final-garland-wire" d="M107 688Q303 781 513 686"/>
+            <path id="final-garland-low" class="final-garland-light" pathLength="100" d="M107 688Q303 781 513 686"/>
+            <path class="final-garland-wire" d="M157 513Q305 585 463 510"/>
+            <path id="final-garland-middle" class="final-garland-light" pathLength="100" d="M157 513Q305 585 463 510"/>
+            <path class="final-garland-wire" d="M215 344Q307 390 405 342"/>
+            <path id="final-garland-high" class="final-garland-light" pathLength="100" d="M215 344Q307 390 405 342"/>
+          </g>
+          <g id="final-lights"></g>
+          <g class="final-star">
+            <circle class="final-star-halo" cx="310" cy="99" r="83"/>
+            <path class="final-star-shape" d="m310 45 14 33 36 3-27 23 8 35-31-19-31 19 8-35-27-23 36-3Z"/>
+            <path class="final-star-shine" d="m310 61 6 25 25 5-25 5-6 25-6-25-25-5 25-5Z"/>
+          </g>
+        </svg>
+      </div>
+      <div class="final-signature" aria-hidden="true">
+        <span class="final-signature-spark">✦</span>
+        <p>Une forêt.<br>Des lumières.<br><strong>Une même magie.</strong></p>
+        <span class="final-signature-line"></span>
+      </div>
+      <div class="final-effects" aria-hidden="true">
+        <div class="final-wave"></div>
+        <div class="final-firework firework-one"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="final-firework firework-two"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="final-firework firework-three"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <div id="victory-spotlight" class="victory-spotlight" aria-live="polite" hidden></div>
+
+    <footer class="footer">
+      <nav id="phase-nav" class="chapters" aria-label="Les trois chapitres de Noël" hidden>
+        <span data-phase="WORD"><b>1</b>Le mot secret</span>
+        <span data-phase="SEQUENCE"><b>2</b>La course des traîneaux</span>
+        <span data-phase="FINAL"><b>3</b>Illumine Noël</span>
+      </nav>
+      <div class="recovery-actions">
+        <button id="audio-toggle" class="recovery-control" type="button" aria-pressed="false" disabled title="Chargement audio">Activer le son</button>
+        <button id="refresh" class="recovery-control" type="button" title="Actualiser l’état du jeu">Actualiser</button>
+      </div>
+    </footer>
+    <p id="error" class="sr-only" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

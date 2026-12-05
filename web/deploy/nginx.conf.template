@@ -1,0 +1,62 @@
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+    absolute_redirect off;
+    root /usr/share/nginx/html;
+    index index.html;
+    autoindex off;
+    include /etc/nginx/mime.types;
+    types { text/javascript mjs; }
+    default_type application/octet-stream;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Frame-Options DENY always;
+    add_header Permissions-Policy "serial=(self), bluetooth=(self)" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ${QUEST_CONNECT_SOURCE}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header Cache-Control "no-store" always;
+
+    location = / { return 302 /control-center/; }
+    location = /admin { return 301 /admin/; }
+    location = /team { return 301 /team/; }
+    location = /control-center { return 301 /control-center/; }
+    location = /ble-test { return 301 /ble-test/; }
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+    location = /admin/runtime-config.json {
+        limit_except GET { deny all; }
+        try_files $uri =404;
+    }
+    location = /control-center/assets/team-qr.png {
+        limit_except GET { deny all; }
+        try_files $uri =404;
+    }
+    location = /control-center/assets/logo.svg {
+        limit_except GET { deny all; }
+        try_files $uri =404;
+    }
+    location = /control-center/symbol-registry-v2.json {
+        limit_except GET { deny all; }
+        try_files $uri =404;
+    }
+    location = /control-center/audio.json {
+        limit_except GET { deny all; }
+        try_files $uri =404;
+    }
+    location ~ ^/control-center/assets/audio/[A-Za-z0-9/_-]+\.mp3$ {
+        limit_except GET { deny all; }
+        try_files $uri =404;
+    }
+    location ~ ^/(admin|team|control-center|ble-test)/.*\.(html|css|mjs|js|LICENSE)$ {
+        limit_except GET { deny all; }
+        try_files $uri =404;
+    }
+    location ~ ^/(admin|team|control-center|ble-test)/$ {
+        limit_except GET { deny all; }
+        try_files ${uri}index.html =404;
+    }
+    location / { return 404; }
+}

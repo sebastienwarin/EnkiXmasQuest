@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ENKI Christmas Quest — Régie</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./team-identity.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header><div><p class="eyebrow">ENKI CHRISTMAS QUEST / ADMIN</p><h1>Régie opérateur</h1></div>
+    <nav class="status-bar" aria-label="Connexions">
+      <a href="#access-panel" id="status-admin">Admin · déconnecté</a>
+      <a href="#access-panel" id="status-bridge">Bridge · déconnecté</a>
+      <a href="#hardware-panel" id="status-usb">USB · fermé</a>
+      <a href="#hardware-panel" id="status-gateway">Gateway · non synchronisée</a>
+      <a href="#hardware-panel" id="status-backend">PocketBase · en attente</a>
+      <a href="#hardware-panel" id="status-sse">SSE · non connecté</a>
+    </nav><strong id="mode">MATÉRIEL</strong></header>
+  <main>
+    <section id="cockpit" aria-labelledby="session-title">
+      <div class="section-heading"><div><p class="eyebrow">PILOTAGE LIVE</p><h2 id="session-title">Cockpit session</h2></div>
+        <div class="session-meta"><strong id="phase-label">Aucune session</strong><span id="session-short">—</span><span id="start-chapter-label" class="start-chapter-label" hidden></span></div></div>
+      <p id="session">Aucune donnée serveur fraîche.</p>
+      <ol id="phases" aria-label="Parcours du jeu">
+        <li data-phase="REGISTRATION">Inscriptions</li><li data-phase="ASSIGNMENT">Affectation</li>
+        <li data-phase="STARTED WORD" data-local="true" data-chapter="CHALLENGE_1">Challenge 1</li><li data-phase="WORD" data-chapter="CHALLENGE_1">Mots</li>
+        <li data-phase="SEQUENCE" data-chapter="CHALLENGE_2">Championnat</li><li data-phase="FINAL CELEBRATION">Final</li>
+      </ol>
+      <div id="counts" class="counts"></div>
+      <div class="next-action" aria-labelledby="next-title">
+        <div><p class="eyebrow">PROCHAINE ACTION</p><h3 id="next-title">Connecter les comptes</h3><p id="next-description">Connectez Admin et Bridge pour préparer la régie.</p><p id="next-result" role="status" aria-live="polite" hidden></p></div>
+        <div class="next-controls"><button id="next-action">Connecter les comptes</button><div id="next-secondary" class="actions"></div></div>
+      </div>
+      <section id="start-chapter-panel" class="start-chapter" hidden aria-labelledby="start-chapter-title">
+        <h3 id="start-chapter-title">Choisir le chapitre à démarrer</h3>
+        <div class="chapter-options" role="radiogroup" aria-labelledby="start-chapter-title">
+          <label class="chapter-option"><input type="radio" name="start-chapter" id="chapter-challenge-1" value="CHALLENGE_1" checked>
+            <span><strong>A · Challenge 1 : Le mot secret</strong><small id="chapter-challenge-1-info"></small></span></label>
+          <label class="chapter-option"><input type="radio" name="start-chapter" id="chapter-challenge-2" value="CHALLENGE_2">
+            <span><strong>B · Challenge 2 : La Course des Traîneaux</strong><small id="chapter-challenge-2-info"></small></span></label>
+          <label class="chapter-option"><input type="radio" name="start-chapter" id="chapter-final" value="FINAL">
+            <span><strong>C · Chapitre 3 : Illumine Noël</strong><small id="chapter-final-info"></small></span></label>
+        </div>
+        <ul id="chapter-effects" class="chapter-effects"></ul>
+        <div id="chapter-direct" class="chapter-direct" hidden>
+          <label>Motif obligatoire (8 à 240 caractères)<input id="chapter-reason" minlength="8" maxlength="240"></label>
+          <label><input id="chapter-confirmed" type="checkbox"> <span id="chapter-confirm-text">Je confirme ce départ direct définitif.</span></label>
+        </div>
+        <div class="chapter-submit"><button id="chapter-start">Démarrer le Challenge 1</button><p id="chapter-status" role="status"></p></div>
+      </section>
+      <p id="start-condition"></p>
+      <p id="firmware-summary" class="firmware-summary" role="status" hidden><span id="firmware-summary-text"></span> <a href="#firmware-panel">Firmwares &amp; qualifications</a></p>
+      <p id="session-profile" class="session-profile" role="status" hidden></p>
+      <div id="uncertain" hidden role="alert"><p>Résultat de mutation incertain. Aucune nouvelle intention ne sera créée.</p>
+        <button id="retry-mutation">Reprendre la même opération idempotente</button></div>
+      <p id="preview-result"></p>
+      <div id="race-live" hidden aria-labelledby="race-title">
+        <div class="section-heading"><h3 id="race-title">La Course des Traîneaux</h3><strong id="race-timer"></strong></div>
+        <p id="race-summary" role="status"></p>
+        <div id="race-lanes" class="columns"></div>
+        <p id="race-stream"></p>
+        <p id="race-result"></p>
+      </div>
+      <details id="workflow-panel"><summary>Toutes les actions de session</summary>
+        <div class="actions">
+          <label>Canal <input id="channel" type="number" min="1" max="11" value="1"></label>
+          <fieldset class="profile-choice"><legend>Profil firmware de la session</legend>
+            <label><input type="radio" name="firmware-profile-create" id="profile-physical" value="physical_event" checked> Événement physique — Buddies réels uniquement</label>
+            <label><input type="radio" name="firmware-profile-create" id="profile-virtual" value="virtual_rehearsal"> Recette avec Hub virtuel — Buddies physiques et virtuels</label>
+          </fieldset>
+          <button id="create">Créer une session</button>
+          <button id="close">Clôturer les inscriptions</button>
+          <button id="preview">Prévisualiser les équipes</button>
+          <button id="assign">Figer et envoyer les affectations</button>
+          <button id="start">Démarrer le jeu</button>
+          <button id="toggle-qr">Afficher le QR code</button>
+          <button id="refresh" class="secondary">Actualiser</button>
+        </div>
+      </details>
+    </section>
+    <section id="race-panel" hidden aria-labelledby="race-panel-title">
+      <div class="section-heading"><h2 id="race-panel-title">Championnat · régie privée</h2><span>Verdicts PocketBase uniquement</span></div>
+      <details id="race-actions"><summary>Actions du championnat &amp; sélection de rencontre</summary><div class="actions">
+        <button id="race-open">Ouvrir le championnat</button>
+        <label>Rencontre officielle<select id="race-fixture"></select></label>
+        <button id="race-prepare">Préparer le duel</button>
+        <button id="race-start">Lancer la course</button>
+      </div>
+      <p id="race-transport-status" role="status"></p>
+      <p id="race-prepare-reason"></p>
+      <p id="race-action-result" role="status" aria-live="polite"></p>
+      </details>
+      <details id="word-close-panel">
+        <summary>Terminer le Challenge 1</summary>
+        <p id="word-close-preview"></p>
+        <p>Les validations tardives seront refusées. Cette action ne lance pas le championnat ni un duel.</p>
+        <label>Motif obligatoire (8 à 240 caractères)<input id="word-close-reason" minlength="8" maxlength="240"></label>
+        <label><input id="word-close-confirmed" type="checkbox"> Je confirme la clôture définitive du Challenge 1.</label>
+        <button id="word-close" class="danger">Terminer le Challenge 1</button>
+      </details>
+      <p id="word-close-result" role="status"></p>
+      <p id="race-opening"></p>
+      <details id="race-details"><summary>Preuves READY, participants &amp; incidents</summary>
+        <p id="race-readiness"></p><p id="race-targeting"></p>
+        <p id="race-transport-reason"></p><ul id="race-configuration-blockers"></ul>
+        <dl id="race-health"></dl>
+        <div class="table-scroll"><table>
+          <caption>RACE_ACK ACTIVE métier persistés · aucune preuve déduite d'un send</caption>
+          <thead><tr><th>Équipe / position</th><th>Buddy / boot attendu</th><th>ACTIVE</th><th>Blocages serveur</th><th>Firmware HELLO / qualification</th><th>Preuves présentes / attendues</th></tr></thead>
+          <tbody id="race-members"></tbody>
+        </table></div>
+        <h3>Désactivations IDLE attendues</h3><ul id="race-idle"></ul>
+        <h3>Incidents serveur</h3><ul id="race-incidents"></ul>
+        <details id="race-cancel-panel"><summary>Secours : annuler la tentative active</summary>
+          <p>FINISHED invalide, sans points. Rejeu distinct uniquement après les ACK IDLE. Aucun résultat homologué modifiable.</p>
+          <label>Motif obligatoire (8 à 240 caractères)<input id="race-cancel-reason" minlength="8" maxlength="240"></label>
+          <label><input id="race-cancel-confirmed" type="checkbox"> Je confirme l'annulation.</label>
+          <button id="race-cancel" class="danger">Annuler le duel</button>
+        </details>
+      </details>
+      <details id="race-calendar-panel"><summary>Calendrier officiel, bonus figés &amp; classement</summary>
+        <p id="race-calendar-summary"></p><ul id="race-calendar"></ul>
+        <div class="table-scroll"><table>
+          <caption>Classement officiel, non éditable</caption>
+          <thead><tr><th>Rang</th><th>Équipe</th><th>Bonus C1 figé</th><th>Duels joués</th><th>Points duels</th><th>Progressions</th><th>Total</th></tr></thead>
+          <tbody id="race-standings"></tbody>
+        </table></div>
+      </details>
+    </section>
+    <section id="final-panel" hidden aria-labelledby="final-panel-title">
+      <div class="section-heading"><h2 id="final-panel-title">Illumine Noël · régie</h2><span id="final-revision"></span></div>
+      <p id="final-summary" role="status"></p>
+      <div class="actions">
+        <button id="final-begin">Démarrer le final</button>
+        <button id="final-advance">Avancer d’une étape</button>
+        <label id="final-target-label">Étape cible<select id="final-target"><option value="">Étape suivante</option>
+          <option>PODIUM</option><option>REVEAL</option><option>ORIENTATION</option>
+          <option>COUNTDOWN</option><option>PHOTO</option><option>TREE</option></select></label>
+        <button id="final-force" class="danger">Forcer l’étape</button>
+        <button id="final-replay" class="secondary">Rejouer l’effet CC</button>
+        <button id="final-orient-reemit" class="secondary">Réémettre FINAL_ORIENT</button>
+        <button id="final-go">Déclencher FINAL_GO</button>
+        <button id="final-go-reemit" class="secondary">Réémettre FINAL_GO</button>
+        <button id="final-tree" class="danger">Passer au sapin</button>
+      </div>
+      <label id="final-reason-label">Motif (8 à 240 caractères)<input id="final-reason" maxlength="240"></label>
+      <label id="final-confirmed-label"><input id="final-confirmed" type="checkbox"> Je confirme l’action finale sensible.</label>
+      <details id="final-missing-panel"><summary>Validations, manquants et résolutions</summary>
+        <p id="final-roster-summary"></p>
+        <div id="final-participants" class="final-participants"></div>
+        <button id="final-resolve" class="danger">Résoudre les Buddies sélectionnés</button>
+      </details>
+      <details><summary>Opérations du final</summary><ul id="final-operations"></ul></details>
+    </section>
+    <section id="attention-panel" aria-labelledby="attention-title" hidden>
+      <div class="section-heading"><h2 id="attention-title">Points d’attention</h2><span id="incident-count"></span></div>
+      <div id="alert" role="alert"></div>
+      <ul id="buddy-incidents"></ul>
+      <div class="actions"><a href="#hardware-panel">Matériel &amp; reprise</a><a href="#fleet-panel">Buddies / réémettre ASSIGN</a><a href="#maintenance-panel">Maintenance</a><a href="#journal-panel">Diagnostics</a><a href="#firmware-panel">Firmwares &amp; qualifications</a><button id="acknowledge-error" class="secondary" hidden>Acquitter la dernière erreur</button></div>
+    </section>
+    <section id="supervision" aria-labelledby="supervision-title">
+      <div class="section-heading"><h2 id="supervision-title">Équipes &amp; supervision</h2><span class="private-label">CONFIDENTIEL RÉGIE</span></div>
+      <p id="teams"></p>
+      <div id="private-teams" hidden aria-labelledby="private-teams-title">
+        <h3 id="private-teams-title">Progression des équipes</h3>
+        <p>La réussite de la bille reste locale. Une lettre indisponible reste affectée, sans recalcul.</p>
+        <div id="team-details"></div>
+      </div>
+      <details id="fleet-panel"><summary>Inventaire des Buddies &amp; réémission ASSIGN</summary>
+        <div class="table-scroll"><table>
+          <caption>Buddies — état privé provenant du serveur</caption>
+          <thead><tr><th>Identité / boot</th><th>Inscrit / retenu / en ligne</th><th>Équipe / position</th>
+            <th>Indices</th><th>ACK affectation / départ</th><th>Dernière activité / état</th><th>Secours</th></tr></thead>
+          <tbody id="devices"></tbody>
+        </table></div>
+      </details>
+      <details id="force-panel"><summary>Secours : démarrage forcé sans tous les ACK</summary>
+        <p>Les affectations restent figées. Aucun faux ACK. Sans gateway, la commande attendra dans l'outbox serveur.</p>
+        <label>Motif obligatoire (8 à 240 caractères)<input id="force-reason" minlength="8" maxlength="240"></label>
+        <label><input id="force-confirmed" type="checkbox"> Je confirme démarrer malgré les ACK d'affectation manquants.</label>
+        <button id="force-start" class="danger">Forcer le démarrage</button>
+      </details>
+      <p id="forced-start-audit"></p>
+      <details id="maintenance-panel"><summary>Maintenance / redémarrage des Buddies</summary>
+        <p>Redémarrage manuel uniquement. Le broadcast accepté par le pilote ne prouve pas le redémarrage des appareils. Identité et affectations NVS conservées.</p>
+        <label>Cible : * pour tous, ou identité matérielle complète<input id="reboot-target" value="*" maxlength="16" spellcheck="false"></label>
+        <button id="reboot-buddies" class="danger">Redémarrer les Buddies</button>
+        <p id="reboot-status"></p><ul id="reboot-devices"></ul>
+      </details>
+      <details id="archive-panel"><summary>Clôture &amp; archivage de session</summary>
+        <p>Archiver libère la session active côté serveur. Laisser le bridge connecté jusqu’au bilan de clôture.</p>
+        <label>Motif obligatoire (8 à 240 caractères)<input id="archive-reason" minlength="8" maxlength="240"></label>
+        <button id="archive" class="danger">Archiver la session</button>
+      </details>
+      <p id="archive-status" role="status"></p>
+      <details><summary>Actions non livrées : secours avancés</summary>
+        <p>Validation exceptionnelle, remplacement, pause/reprise et célébration : routes absentes du backend livré. Aucun état simulé ni contournement du serveur.</p>
+      </details>
+    </section>
+    <div class="section-heading tools-heading"><h2>Outils techniques</h2><span>Accès, transport &amp; diagnostic</span></div>
+    <details id="access-panel" class="tool-panel" open>
+      <summary id="access-title">Comptes &amp; connexion PocketBase <span id="access-summary">Connexion requise</span></summary>
+      <label>URL PocketBase <input id="url" type="url" required></label>
+      <div class="columns">
+        <form id="admin-login" autocomplete="off">
+          <h3>Admin <span id="admin-auth">déconnecté</span></h3>
+          <label>Identifiant <input name="identity" autocomplete="username" required></label>
+          <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required></label>
+          <label><input name="remember" type="checkbox"> Rester connecté sur cet ordinateur</label>
+          <button>Connecter Admin</button>
+        </form>
+        <form id="bridge-login" autocomplete="off">
+          <h3>Bridge <span id="bridge-auth">déconnecté</span></h3>
+          <label>Identifiant <input name="identity" autocomplete="username" required></label>
+          <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required></label>
+          <label><input name="remember" type="checkbox"> Rester connecté sur cet ordinateur</label>
+          <button>Connecter Bridge</button>
+        </form>
+      </div>
+      <p>Deux comptes <code>quest_users</code>, rôles distincts. Emails mémorisés, mots de passe jamais enregistrés par cette application.
+        Sans option cochée, jetons en mémoire uniquement. Sur un poste partagé, ne pas rester connecté.</p>
+      <button id="logout" class="secondary">Libérer le port et déconnecter les comptes</button>
+      <button id="forget" class="danger">Effacer mes accès</button>
+      <p>L'effacement conserve explicitement les événements radio IndexedDB non transmis, liés à leur serveur d'origine.</p>
+    </details>
+    <details id="hardware-panel" class="tool-panel">
+      <summary id="usb-title">Matériel / Gateway &amp; bridge USB</summary>
+      <div class="actions">
+        <button id="connect">Choisir le port USB</button>
+        <button id="reconnect" class="secondary">Reconnecter le port autorisé</button>
+        <button id="disconnect" class="secondary">Libérer le port USB (PlatformIO)</button>
+        <button id="status" class="secondary">Interroger HOST_STATUS</button>
+      </div>
+      <p id="capabilities"></p>
+      <dl id="diagnostics"></dl>
+      <details><summary>Simulateur Gateway (session de test uniquement)</summary>
+        <p>Aucune validation métier locale : les appareils simulés sont réellement inscrits dans PocketBase.
+          Ne pas utiliser dans une partie réelle. Les identités de test commencent par <code>f000</code>.</p>
+        <label><input id="test-session" type="checkbox"> Je confirme utiliser une session jetable.</label>
+        <label>Appareils simulés <input id="sim-count" type="number" min="1" max="70" value="5"></label>
+        <button id="simulate" class="secondary">Connecter le simulateur</button>
+      </details>
+      <div class="actions">
+        <button id="resume" class="secondary">Réessayer les événements locaux bloqués</button>
+        <button id="replay" class="secondary">Rejouer l'outbox serveur</button>
+      </div>
+      <p>QUEUED = file Gateway ; DRIVER_ACCEPTED = pilote radio. Seuls les ACK persistés dans PocketBase confirment les Buddies.</p>
+    </details>
+    <details id="firmware-panel" class="tool-panel">
+      <summary id="firmware-title">Firmwares &amp; qualifications <span id="firmware-panel-summary"></span></summary>
+      <div id="firmware-catalog-section" hidden>
+        <p>Détecté par HELLO ne signifie pas qualifié. La chaîne HELLO est une déclaration du firmware, pas une attestation cryptographique du binaire : qualifier uniquement après recette.</p>
+        <h3>Catalogue global des firmwares qualifiés (PocketBase)</h3>
+        <p id="firmware-catalog-state" role="status"></p>
+        <div class="table-scroll"><table>
+          <caption>Catalogue persistant, partagé entre sessions</caption>
+          <thead><tr><th>Version HELLO exacte</th><th>Usage</th><th>Statut</th><th>Qualification / révocation</th><th>Rév.</th></tr></thead>
+          <tbody id="firmware-catalog"></tbody>
+        </table></div>
+        <details id="catalog-form-panel"><summary>Qualifier ou révoquer une version du catalogue</summary>
+          <label>Version HELLO exacte<input id="catalog-firmware" maxlength="32" spellcheck="false" list="catalog-observed"></label>
+          <datalist id="catalog-observed"></datalist>
+          <label>Usage (qualification)<select id="catalog-usage"><option value="">— choisir —</option>
+            <option value="physical">Pixel Buddy physique</option><option value="virtual_test">Virtual Buddy Hub (recette)</option></select></label>
+          <label>Motif obligatoire (8 à 240 caractères)<input id="catalog-reason" minlength="8" maxlength="240"></label>
+          <label><input id="catalog-confirmed" type="checkbox"> Je confirme cette opération sur le catalogue global.</label>
+          <div class="actions"><button id="catalog-qualify">Qualifier la version</button>
+            <button id="catalog-revoke" class="danger">Révoquer la version</button></div>
+          <p>Une révocation ne modifie aucune session : les sessions concernées sont signalées et exigent une action opérateur.</p>
+        </details>
+        <details id="firmware-history-panel"><summary>Historique du catalogue (50 dernières opérations)</summary><ul id="firmware-history"></ul></details>
+      </div>
+      <div id="firmware-qualification-panel" hidden>
+        <h3>Session active</h3>
+        <p id="firmware-current"></p>
+        <ul id="firmware-catalog-status"></ul>
+        <h3>Appliquer les firmwares qualifiés à la session</h3>
+        <label>Profil de qualification<select id="firmware-profile"><option value="">— choisir explicitement —</option>
+          <option value="physical_event">Événement physique (Pixel Buddies uniquement)</option>
+          <option value="virtual_rehearsal">Recette avec Hub virtuel (jamais pour l'événement)</option></select></label>
+        <div id="apply-versions" role="group" aria-label="Versions éligibles du catalogue"></div>
+        <label id="apply-replace-label"><input id="apply-replace" type="checkbox"> Je confirme remplacer la liste déjà qualifiée de la session.</label>
+        <label>Motif obligatoire (8 à 240 caractères)<input id="apply-reason" minlength="8" maxlength="240"></label>
+        <label><input id="apply-confirmed" type="checkbox"> Je confirme appliquer cette sélection à la session active.</label>
+        <button id="apply-firmware">Appliquer les firmwares qualifiés</button>
+        <p id="apply-status" role="status"></p>
+        <details id="firmware-fallback-panel"><summary>Secours : qualification propre à la session (versions HELLO observées)</summary>
+          <p>1. Consulter les versions détectées par HELLO. 2. Sélectionner uniquement les versions qualifiées lors de votre recette. 3. Motiver et confirmer explicitement.</p>
+          <p>La sélection seule ne change rien côté serveur ; aucune version prédéfinie ou automatiquement qualifiée.</p>
+          <div id="firmware-versions" role="group" aria-label="Versions HELLO et qualifications opérateur"></div>
+          <ul id="firmware-missing"></ul>
+          <p id="firmware-status" role="status"></p>
+          <button id="firmware-revoke" class="secondary">Tout désélectionner (révocation à confirmer)</button>
+          <label>Motif obligatoire (8 à 240 caractères)<input id="firmware-reason" minlength="8" maxlength="240"></label>
+          <label><input id="firmware-confirmed" type="checkbox"> Je confirme la qualification de cette sélection, ou la révocation si elle est vide.</label>
+          <button id="firmware-apply">Confirmer et appliquer la qualification</button>
+        </details>
+      </div>
+    </details>
+    <details id="journal-panel" class="tool-panel">
+      <summary id="journal-title">Diagnostics &amp; journal borné</summary>
+      <label>Filtrer <select id="filter"><option value="">Tout</option><option value="error">Erreurs</option>
+        <option value="event">Événements persistés</option><option value="transport">Transport USB</option><option value="info">Information</option></select></label>
+      <p id="queue-state"></p>
+      <button id="export-diagnostics" class="secondary" disabled>Copier le diagnostic radio</button>
+      <button id="copy-journal" class="secondary">Copier le journal filtré</button>
+      <label><input id="pause-journal" type="checkbox"> Figer le journal</label>
+      <textarea id="diagnostic-export" readonly rows="5" aria-label="Diagnostic copiable sans secrets" hidden></textarea>
+      <details><summary>Événements locaux en attente / rejetés</summary><ul id="queue-items"></ul></details>
+      <details><summary>Commandes observées (200 dernières, pas une projection exhaustive de l'outbox)</summary><ul id="commands"></ul></details>
+      <ol id="journal" aria-label="Journal"></ol>
+    </details>
+  </main>
+  <footer>Chrome / Edge desktop — HTTPS ou localhost. Garder cet onglet ouvert et l'ordinateur éveillé. Ne pas utiliser l'outil BLE pendant la partie.</footer>
+</body>
+</html>

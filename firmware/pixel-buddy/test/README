@@ -1,0 +1,21 @@
+
+test_quest: Unity tests for the portable ball, gestures, rendering, bulb,
+animations and legacy BLE codec. Builds for ESP32 and runs unchanged on PC.
+host/session_test.cpp: portable Session tests using the shared
+test/fixtures/contract-v1.jsonl, including invalid frames, bounded retries,
+duplicates, NVS failures and reboot resynchronization.
+
+From firmware/pixel-buddy:
+  pio test -e quest-production -f test_quest --without-uploading --without-testing
+  .\test\Run-HostTests.ps1
+The script requires g++ on PATH, or -Compiler C:\path\zig.exe.
+It also replays test/shake_traces/*.csv through ShakeDetector (Run-ShakeReplay.ps1 -Check);
+capture procedure in ../README.md, "Calibration physique du SHAKE".
+Dependencies are taken from .pio/libdeps/quest-production after the build above.
+Output executables go to the ignored .pio/host-tests directory.
+
+Hardware execution (explicit opt-in; overwrites the application):
+  pio test -e quest-production -f test_quest --upload-port COM5 --test-port COM5
+Rebuild/reflash the application afterwards. COM5 is only an example.
+Radio, actual eFuse/NVS, LEDs and IMU require separate physical checks listed
+in ../README.md. A compile-only PlatformIO result is not a hardware test PASS.

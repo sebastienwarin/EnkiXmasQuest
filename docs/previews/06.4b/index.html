@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#061a15">
+  <title>06.4b.0 — La Course des Traîneaux · Conception</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./fixtures.js"></script>
+  <script defer src="./preview.js"></script>
+</head>
+<body>
+  <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="snow" x2="0" y2="1">
+        <stop stop-color="#f8fff8"/><stop offset="1" stop-color="#b9d8d1"/>
+      </linearGradient>
+      <linearGradient id="body" x2=".2" y2="1">
+        <stop stop-color="currentColor"/><stop offset="1" stop-color="#173f39"/>
+      </linearGradient>
+      <symbol id="sleigh" viewBox="0 0 220 130">
+        <path d="M24 111h145q31 0 38-25" fill="none" stroke="#f4c66b" stroke-width="6" stroke-linecap="round"/>
+        <path d="m55 91-8 19m116-19 8 19" stroke="#f4c66b" stroke-width="5"/>
+        <path d="M26 50q24 1 32 28h89q18-1 29-34l15 5q-5 47-42 48H55Q32 95 26 50Z" fill="url(#body)" stroke="#fff4d6" stroke-width="2"/>
+        <path d="M60 78h87" stroke="#f4c66b" stroke-width="3"/>
+        <path d="M63 40h48v36H63z" fill="#204b3f" stroke="#f4c66b" stroke-width="2"/>
+        <path d="M87 40v36m-24-20h48" stroke="#f4c66b" stroke-width="4"/>
+        <path d="m114 48 32-6 7 32-33 4Z" fill="currentColor" stroke="#fff4d6" stroke-width="2"/>
+        <path d="m128 45 7 31m-19-15 33-5" stroke="#fff4d6" stroke-width="3"/>
+        <path d="M74 39q-18-19-20-4 0 8 20 4Zm12 0q18-19 20-4 0 8-20 4Z" fill="none" stroke="#f4c66b" stroke-width="3"/>
+        <path d="m41 78 7 5m111-2 7-5" stroke="#fff4d6" stroke-width="2"/>
+        <path d="M173 16v53" stroke="#fff4d6" stroke-width="3"/>
+        <path d="M174 17h31l-9 10 9 10h-31Z" fill="currentColor" stroke="#fff4d6" stroke-width="2"/>
+        <path d="m47 66 2-6 2 6 6 2-6 2-2 6-2-6-6-2Z" fill="#f4c66b"/>
+      </symbol>
+      <symbol id="pine" viewBox="0 0 100 160">
+        <path d="m50 0 25 48H64l24 42H74l26 51H55v19H45v-19H0l26-51H12l24-42H25Z"/>
+      </symbol>
+      <symbol id="spark" viewBox="0 0 20 20">
+        <path d="m10 0 2.5 7.5L20 10l-7.5 2.5L10 20l-2.5-7.5L0 10l7.5-2.5Z"/>
+      </symbol>
+    </defs>
+  </svg>
+  <div class="backdrop" aria-hidden="true">
+    <div class="aurora"></div>
+    <div class="forest-glow"></div>
+    <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMax slice">
+      <g fill="#164339" opacity=".55">
+        <use href="#pine" x="30" y="350" width="220" height="500"/>
+        <use href="#pine" x="240" y="480" width="170" height="370"/>
+        <use href="#pine" x="1560" y="370" width="250" height="480"/>
+        <use href="#pine" x="1770" y="510" width="170" height="360"/>
+      </g>
+      <path d="M0 945Q410 765 960 920T1920 880V1080H0Z" fill="#174237" opacity=".7"/>
+      <g fill="#0b2b23">
+        <use href="#pine" x="-80" y="660" width="230" height="420"/>
+        <use href="#pine" x="1720" y="720" width="250" height="420"/>
+      </g>
+      <g fill="#f4c66b" opacity=".65">
+        <use href="#spark" x="190" y="140" width="10" height="10"/>
+        <use href="#spark" x="1610" y="190" width="14" height="14"/>
+        <use href="#spark" x="1470" y="72" width="8" height="8"/>
+        <circle cx="480" cy="210" r="2"/><circle cx="1200" cy="140" r="2"/>
+        <circle cx="1740" cy="430" r="3"/><circle cx="130" cy="570" r="2"/>
+      </g>
+      <g class="forest-lights" fill="#f4c66b">
+        <circle cx="135" cy="570" r="4"/><circle cx="230" cy="745" r="4"/>
+        <circle cx="1640" cy="610" r="4"/><circle cx="1790" cy="800" r="4"/>
+      </g>
+    </svg>
+  </div>
+  <div class="frame">
+    <header class="masthead">
+      <div class="brand">
+        <span class="brand-mark"><img src="../../../web/control-center/assets/logo.svg" width="85" height="85" alt="ENKI"></span>
+        <div class="brand-text">
+          <p class="brand-name">ENKI · CHRISTMAS QUEST</p>
+          <h1>Le grand sapin connecté</h1>
+        </div>
+      </div>
+      <div class="chapter"><span>CHAPITRE 02</span><strong>La Course des Traîneaux</strong></div>
+      <p class="fixture-label">CONCEPTION 06.4b.0<br><span>Données fictives · hors production</span></p>
+    </header>
+    <main id="stage" aria-label="Maquette du championnat"></main>
+    <footer>
+      <span id="connection">Aperçu statique · aucun serveur connecté</span>
+      <nav id="phase-nav" class="chapters" aria-label="Les trois chapitres de Noël">
+        <span data-phase="WORD" class="complete"><b>1</b>Le mot secret</span>
+        <span data-phase="SEQUENCE" class="active" aria-current="step"><b>2</b>La course des traîneaux</span>
+        <span data-phase="FINAL"><b>3</b>Illumine Noël</span>
+      </nav>
+    </footer>
+  </div>
+  <nav class="demo" aria-label="Navigation des maquettes">
+    <label for="scene">Maquette</label><select id="scene"></select>
+    <label for="network">Liaison</label>
+    <select id="network">
+      <option value="static">Aperçu sans backend</option>
+      <option value="connected">Connecté (illustration)</option>
+      <option value="sse">SSE interrompu (illustration)</option>
+      <option value="rest">REST indisponible (illustration)</option>
+    </select>
+    <button id="present" type="button">Masquer les outils</button>
+    <a href="../../Race.md">Spécification</a>
+  </nav>
+  <button id="restore" type="button" hidden>Outils de conception</button>
+  <noscript>Activez JavaScript pour consulter ces fixtures locales de conception.</noscript>
+</body>
+</html>

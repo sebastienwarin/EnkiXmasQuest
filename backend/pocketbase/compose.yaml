@@ -1,0 +1,29 @@
+services:
+  pocketbase:
+    build:
+      context: .
+      args:
+        POCKETBASE_VERSION: 0.40.5
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./pb_data:/pb_data
+    restart: unless-stopped
+  quest-clock:
+    build:
+      context: .
+      dockerfile: Dockerfile.clock
+    environment:
+      QUEST_CLOCK_URL: http://pocketbase:8090
+      QUEST_CLOCK_IDENTITY: ${QUEST_CLOCK_IDENTITY:?Provision a quest_clock account}
+      QUEST_CLOCK_PASSWORD_FILE: /run/secrets/quest_clock_password
+    secrets:
+      - quest_clock_password
+    depends_on:
+      pocketbase:
+        condition: service_healthy
+    restart: unless-stopped
+
+secrets:
+  quest_clock_password:
+    file: ${QUEST_CLOCK_PASSWORD_FILE:?Set an external secret file path}

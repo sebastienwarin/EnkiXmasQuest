@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b241e">
+  <title>Ton équipe — ENKI Christmas Quest</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="../admin/team-identity.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <main id="team-shell" class="team-shell">
+    <header id="brand" class="brand">
+      <p class="eyebrow">ENKI · CHRISTMAS QUEST</p>
+      <h1>La quête des équipes</h1>
+      <p>Scanne le QR commun de l’animateur, retrouve ta couleur et entre le mot de ton équipe.</p>
+    </header>
+
+    <nav id="team-nav" class="team-nav" aria-label="Navigation équipe" hidden>
+      <p id="nav-team" class="nav-team team-identity"></p>
+      <button id="change-team" class="secondary-button" type="button">Changer d’équipe</button>
+    </nav>
+
+    <section id="team-picker" class="card" aria-labelledby="team-title">
+      <p class="step">ÉTAPE 1</p>
+      <h2 id="team-title">Choisis ta couleur</h2>
+      <p id="phase" class="phase">Connexion au jeu…</p>
+      <p id="waiting-message" hidden>Reviens sur cette page lorsque l'animateur lancera le jeu.</p>
+      <label for="team-select">Couleur de ton équipe</label>
+      <select id="team-select" disabled>
+        <option value="">Chargement des équipes…</option>
+      </select>
+      <p id="selected-team" class="team-identity" aria-live="polite"></p>
+      <button id="join" class="button" disabled>Rejoindre l’équipe</button>
+      <p id="team-status" class="notice" role="status" aria-live="polite"></p>
+      <p id="word-closed-message" class="notice" role="status" aria-live="polite" hidden></p>
+    </section>
+
+    <section id="submission-card" class="card" aria-labelledby="word-title" hidden>
+      <p class="step">ÉTAPE 2</p>
+      <h2 id="word-title">Quel mot avez-vous reconstitué ?</h2>
+      <p id="active-team" class="team-identity"></p>
+      <p>La réponse est vérifiée par le serveur. Elle n’est jamais fournie par cette page.</p>
+      <form id="word-form">
+        <label for="word">Mot de l’équipe</label>
+        <input id="word" name="word" type="text" maxlength="7" autocomplete="off"
+          autocapitalize="characters" spellcheck="false" required aria-describedby="word-help">
+        <span id="word-help" class="hint">Une seule validation réussie par équipe.</span>
+        <button id="submit" class="button" type="submit">Valider le mot</button>
+      </form>
+      <p id="word-status" class="notice" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="closed-card" class="card" aria-labelledby="closed-title" hidden>
+      <p class="step">ÉPREUVE 1</p>
+      <h2 id="closed-title">Le mot secret est terminé</h2>
+      <p id="closed-team" class="team-identity"></p>
+      <p id="closed-text">Aucune nouvelle proposition n’est acceptée. Préparez-vous pour la Course des Traîneaux !</p>
+    </section>
+
+    <section id="victory" class="victory-screen" aria-labelledby="victory-title" aria-live="polite" hidden>
+      <p class="victory-eyebrow">ÉPREUVE 1 TERMINÉE</p>
+      <h2 id="victory-title">BRAVO !</h2>
+      <p class="victory-message">LE MOT SECRET EST TROUVÉ</p>
+      <p id="victory-team" class="victory-team"></p>
+      <p class="victory-next">Gardez vos sapins près de vous…<br>La prochaine épreuve arrive !</p>
+    </section>
+
+    <footer>
+      <span class="ornament" aria-hidden="true">✦</span>
+      <span id="connection">Synchronisation en cours…</span>
+      <button id="refresh" class="text-button" type="button">Actualiser</button>
+    </footer>
+  </main>
+</body>
+</html>

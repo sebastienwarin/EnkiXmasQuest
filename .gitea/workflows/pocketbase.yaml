@@ -1,0 +1,139 @@
+name: Quest PocketBase
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "backend/pocketbase/**"
+      - "test/backend/**"
+      - "test/fixtures/**"
+      - ".gitea/workflows/pocketbase.yaml"
+      - "GAME_SPEC.md"
+      - "TECHNICAL_CONTRACTS.md"
+  pull_request:
+    paths:
+      - "backend/pocketbase/**"
+      - "test/backend/**"
+      - "test/fixtures/**"
+      - ".gitea/workflows/pocketbase.yaml"
+      - "GAME_SPEC.md"
+      - "TECHNICAL_CONTRACTS.md"
+  workflow_dispatch:
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+      options: --user 0
+    env:
+      REGISTRY: ${{ vars.PUBLIC_PREP_REGISTRY_HOST }}
+      IMAGE_PATH: ${{ vars.PUBLIC_PREP_IMAGE_NAMESPACE }}/enki-christmas-quest-pb
+    steps:
+      - uses: actions/checkout@v4
+      - name: Backend unit tests
+        run: node --test test/backend/*.test.cjs
+      - name: Install Docker client (Hugo runner convention)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends docker.io ca-certificates
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
+          cache-binary: false
+      - name: Check runner prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          docker version
+          docker buildx version
+          test "$(docker info --format '{{.OSType}}')" = linux
+          case "$(docker info --format '{{.Architecture}}')" in
+            x86_64|amd64) ;;
+            *) echo "An amd64 Docker daemon is required for the production smoke test" >&2; exit 1 ;;
+          esac
+      - name: Build production image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend/pocketbase
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: quest-pb-ci:${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+      - name: Migrations, hooks, auth, healthcheck and restart
+        run: node test/backend/pocketbase-smoke.cjs --image "quest-pb-ci:$GITHUB_SHA"
+      - name: Championship, autonomous watchdog and real 90-second deadline
+        shell: bash
+        run: |
+          set -euo pipefail
+          temporary="$(mktemp -d)"
+          container="$(docker create "quest-pb-ci:$GITHUB_SHA")"
+          trap 'docker rm "$container"; rm -rf "$temporary"' EXIT
+          docker cp "$container:/usr/local/bin/pocketbase" "$temporary/pocketbase"
+          chmod +x "$temporary/pocketbase"
+          node test/backend/pocketbase-race-smoke.cjs "$temporary/pocketbase"
+          node test/backend/admin-race-smoke.cjs "$temporary/pocketbase"
+          node test/backend/firmware-qualification-smoke.cjs "$temporary/pocketbase"
+      - name: Build watchdog image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend/pocketbase
+          file: backend/pocketbase/Dockerfile.clock
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: quest-clock-ci:${{ github.sha }}
+      - name: Check watchdog packaging
+        run: docker run --rm "quest-clock-ci:$GITHUB_SHA" node --check quest-clock.cjs
+      - name: Check optional private registry configuration
+        id: registry
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        env:
+          REGISTRY_HOST: ${{ vars.PUBLIC_PREP_REGISTRY_HOST }}
+          IMAGE_NAMESPACE: ${{ vars.PUBLIC_PREP_IMAGE_NAMESPACE }}
+          REGISTRY_USERNAME: ${{ vars.PUBLIC_PREP_REGISTRY_USERNAME }}
+          REGISTRY_TOKEN: ${{ secrets.PUBLIC_PREP_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$REGISTRY_HOST" || -z "$IMAGE_NAMESPACE" || -z "$REGISTRY_USERNAME" || -z "$REGISTRY_TOKEN" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Private publishing skipped; configure the documented PUBLIC_PREP_* settings to enable it."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Login to OCI registry
+        if: steps.registry.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ vars.PUBLIC_PREP_REGISTRY_USERNAME }}
+          password: ${{ secrets.PUBLIC_PREP_REGISTRY_TOKEN }}
+      - name: Publish tested image (no deployment)
+        if: steps.registry.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$REGISTRY/$IMAGE_PATH"
+          tag="sha-$GITHUB_SHA"
+          docker tag "quest-pb-ci:$GITHUB_SHA" "$image:$tag"
+          docker push "$image:$tag"
+          echo "Portainer (manual): $image:$tag"
+          docker buildx imagetools inspect "$image:$tag"
+          docker tag "quest-clock-ci:$GITHUB_SHA" "$image-clock:$tag"
+          docker push "$image-clock:$tag"
+          echo "Portainer watchdog (manual): $image-clock:$tag"
+          docker buildx imagetools inspect "$image-clock:$tag"
+      - name: Clean local build images
+        if: always()
+        shell: bash
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_PATH }}
+          VERSION: sha-${{ github.sha }}
+        run: |
+          docker image rm \
+            "quest-pb-ci:$GITHUB_SHA" \
+            "$IMAGE:$VERSION" \
+            "quest-clock-ci:$GITHUB_SHA" \
+            "$IMAGE-clock:$VERSION" || true

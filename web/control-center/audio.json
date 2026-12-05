@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "version": "christmas-2026-07",
+  "defaults": {
+    "fadeInMs": 900,
+    "fadeOutMs": 900,
+    "maxEffects": 2
+  },
+  "assets": {
+    "welcome": {
+      "path": "assets/audio/1-welcome-whvle.mp3",
+      "volume": 0.42,
+      "loop": true
+    },
+    "word": {
+      "path": "assets/audio/2-word-lnplusmusic.mp3",
+      "volume": 0.48,
+      "loop": true
+    },
+    "collective": {
+      "path": "assets/audio/2b-ivantraveso-competition-music.mp3",
+      "volume": 0.48,
+      "loop": true
+    },
+    "raceOpening": {
+      "path": "assets/audio/3a-grand_project-magic-christmas.mp3",
+      "volume": 0.48,
+      "loop": true
+    },
+    "raceWaiting": {
+      "path": "assets/audio/3b-race-waiting-hot_dope-christmas.mp3",
+      "volume": 0.43,
+      "loop": true
+    },
+    "race": {
+      "path": "assets/audio/3-race-slimeyfox.mp3",
+      "volume": 0.52,
+      "loop": true
+    },
+    "illumination": {
+      "path": "assets/audio/4-finale-atlasaudio.mp3",
+      "volume": 0.48,
+      "loop": true
+    },
+    "climaxMusic": {
+      "path": "assets/audio/5-climax-openmindaudio-christmas-happy-ending.mp3",
+      "volume": 0.62,
+      "loop": false
+    },
+    "resultFx": {
+      "path": "assets/audio/sfx/result-fx-pw23check.mp3",
+      "volume": 0.58,
+      "loop": false
+    },
+    "qrRevealFx": {
+      "path": "assets/audio/sfx/qrcodefx-christmas-outro.mp3",
+      "volume": 0.9,
+      "loop": false
+    },
+    "raceStartFx": {
+      "path": "assets/audio/sfx/gamestart.mp3",
+      "volume": 0.5,
+      "loop": false
+    },
+    "welcomeFx": {
+      "path": "assets/audio/sfx/welcome-notification.mp3",
+      "volume": 0.28,
+      "loop": false
+    },
+    "magicFx": {
+      "path": "assets/audio/sfx/sfx-magic.mp3",
+      "volume": 0.5,
+      "loop": false
+    },
+    "wrongAnswerFx": {
+      "path": "assets/audio/sfx/wrong-answer-beep.mp3",
+      "volume": 0.5,
+      "loop": false
+    }
+  },
+  "ambiences": {
+    "silence": {
+      "music": {
+        "action": "stop"
+      }
+    },
+    "quest.waiting": {
+      "music": {
+        "action": "play",
+        "asset": "welcome",
+        "fadeMs": 1200
+      }
+    },
+    "word.playing": {
+      "music": {
+        "action": "play",
+        "asset": "word",
+        "fadeMs": 1000
+      }
+    },
+    "word.collective": {
+      "music": {
+        "action": "play",
+        "asset": "collective",
+        "fadeMs": 1000
+      }
+    },
+    "race.preparing": {
+      "music": {
+        "action": "play",
+        "asset": "raceOpening",
+        "fadeMs": 800
+      }
+    },
+    "race.interlude": {
+      "music": {
+        "action": "play",
+        "asset": "raceWaiting",
+        "fadeMs": 800
+      }
+    },
+    "race.running": {
+      "music": {
+        "action": "play",
+        "asset": "race",
+        "fadeMs": 850
+      }
+    },
+    "race.result": {
+      "music": {
+        "action": "keep"
+      },
+      "restore": "race.running"
+    },
+    "race.standings": {
+      "music": {
+        "action": "play",
+        "asset": "raceWaiting",
+        "fadeMs": 800
+      }
+    },
+    "race.podium": {
+      "music": {
+        "action": "play",
+        "asset": "collective",
+        "fadeMs": 800
+      }
+    },
+    "final.podium": {
+      "music": {
+        "action": "play",
+        "asset": "illumination",
+        "fadeMs": 1300
+      }
+    },
+    "final.reveal": {
+      "music": {
+        "action": "keep"
+      },
+      "restore": "final.podium"
+    },
+    "final.orientation": {
+      "music": {
+        "action": "keep"
+      },
+      "restore": "final.podium"
+    },
+    "final.countdown": {
+      "music": {
+        "action": "play",
+        "asset": "climaxMusic",
+        "fadeMs": 900
+      }
+    },
+    "final.photo": {
+      "music": {
+        "action": "keep"
+      },
+      "restore": "final.countdown"
+    },
+    "final.tree": {
+      "music": {
+        "action": "keep"
+      },
+      "restore": "final.countdown"
+    }
+  },
+  "events": {
+    "word.teamsRevealed": {
+      "effect": {
+        "asset": "qrRevealFx",
+        "priority": 25
+      }
+    },
+    "word.teamVictory": {
+      "effect": {
+        "asset": "resultFx",
+        "priority": 50,
+        "cooldownMs": 300
+      }
+    },
+    "word.collectiveVictory": {
+      "effect": {
+        "asset": "resultFx",
+        "priority": 65,
+        "cooldownMs": 500
+      }
+    },
+    "race.victory": {
+      "effect": {
+        "asset": "resultFx",
+        "priority": 55
+      }
+    },
+    "race.wrongAnswer": {
+      "effect": {
+        "asset": "wrongAnswerFx",
+        "priority": 30,
+        "cooldownMs": 350
+      }
+    },
+    "final.progress": {
+      "effect": {
+        "asset": "magicFx",
+        "priority": 15,
+        "cooldownMs": 1200
+      }
+    },
+    "buddy.registered": {
+      "effect": {
+        "asset": "welcomeFx",
+        "priority": 20
+      }
+    },
+    "final.completed": {
+      "music": {
+        "action": "play",
+        "asset": "climaxMusic",
+        "fadeMs": 900
+      }
+    }
+  }
+}

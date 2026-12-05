@@ -1,0 +1,19 @@
+{
+    "folders": [
+        {
+            "name": "EnkiXmasQuest",
+            "path": "."
+        },
+        {
+            "name": "PixelBuddy",
+            "path": "firmware/pixel-buddy"
+        },
+        {
+            "name": "Gateway ESP32",
+            "path": "firmware/gateway"
+        },
+        {
+            "path": "firmware/virtual-buddy-hub"
+        }
+    ]
+}

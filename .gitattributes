@@ -1,0 +1,2 @@
+backend/pocketbase/healthcheck.sh text eol=lf
+web/deploy/*.sh text eol=lf

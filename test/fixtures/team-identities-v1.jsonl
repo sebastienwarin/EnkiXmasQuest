@@ -1,0 +1,10 @@
+{"team_id":"T01","color":"FF0000","name":"Rouge","team_shape":"circle","rows":[0,60,126,126,126,126,60,0]}
+{"team_id":"T02","color":"FF3200","name":"Orange","team_shape":"square","rows":[0,0,60,60,60,60,0,0]}
+{"team_id":"T03","color":"FF9600","name":"Jaune","team_shape":"diamond","rows":[0,24,60,126,126,60,24,0]}
+{"team_id":"T04","color":"00FF00","name":"Verte","team_shape":"circle","rows":[0,60,126,126,126,126,60,0]}
+{"team_id":"T05","color":"00FFFF","name":"Turquoise","team_shape":"square","rows":[0,0,60,60,60,60,0,0]}
+{"team_id":"T06","color":"0000FF","name":"Bleue","team_shape":"diamond","rows":[0,24,60,126,126,60,24,0]}
+{"team_id":"T07","color":"C000FF","name":"Violette","team_shape":"circle","rows":[0,60,126,126,126,126,60,0]}
+{"team_id":"T08","color":"FF006F","name":"Rose","team_shape":"square","rows":[0,0,60,60,60,60,0,0]}
+{"team_id":"T09","color":"00B060","name":"\u00c9meraude","team_shape":"diamond","rows":[0,24,60,126,126,60,24,0]}
+{"team_id":"T10","color":"8E8E93","name":"Grise","team_shape":"circle","rows":[0,60,126,126,126,126,60,0]}

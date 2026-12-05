@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!Dockerfile.clock
+!quest-clock.cjs
+!healthcheck.sh
+!pb_hooks/
+!pb_hooks/*.js
+!pb_migrations/
+!pb_migrations/*.js

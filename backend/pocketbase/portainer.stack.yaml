@@ -1,0 +1,54 @@
+# Docker standalone. Fresh installation: create the two new named volumes first.
+# For a data-preserving migration, use the exact old volume names instead.
+services:
+  pocketbase:
+    image: ${QUEST_PB_IMAGE:?Set an immutable version or digest, never latest}
+    container_name: pocketbase
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Paris
+      ENCRYPTION: ${ENCRYPTION:?Set the fixed 32-character key for these data}
+    ports:
+      - "8090:8090"
+    volumes:
+      - pb_data:/pb_data
+      - pb_public:/pb_public
+    command:
+      - serve
+      - --http=0.0.0.0:8090
+      - --dir=/pb_data
+      - --publicDir=/pb_public
+      - --hooksDir=/pb_hooks
+      - --migrationsDir=/pb_migrations
+      - --automigrate=true
+      - --encryptionEnv=ENCRYPTION
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/quest-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+  quest-clock:
+    image: ${QUEST_CLOCK_IMAGE:?Set an immutable quest-clock image version or digest}
+    restart: unless-stopped
+    environment:
+      QUEST_CLOCK_URL: http://pocketbase:8090
+      QUEST_CLOCK_IDENTITY: ${QUEST_CLOCK_IDENTITY:?Provision a dedicated quest_clock account}
+      QUEST_CLOCK_PASSWORD_FILE: /run/secrets/quest_clock_password
+    volumes:
+      - ${QUEST_CLOCK_SECRET_PATH:?Set an absolute host secret file path}:/run/secrets/quest_clock_password:ro
+    depends_on:
+      pocketbase:
+        condition: service_healthy
+
+volumes:
+  pb_data:
+    external: true
+    name: ${PB_DATA_VOLUME:?Set the exact pre-created Docker volume name}
+  pb_public:
+    external: true
+    name: ${PB_PUBLIC_VOLUME:?Set the exact pre-created Docker volume name}
+# No custom network or proxy labels were present in the supplied stack.
+# A fresh stack uses its own default network; the external proxy uses port 8090.
+# To preserve the old default network, edit the same existing stack instead.
+# The old pb_hooks volume is left intact but is deliberately not mounted.
