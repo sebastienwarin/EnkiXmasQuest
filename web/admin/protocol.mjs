@@ -4,6 +4,7 @@ const uint = (n, max = 0xffffffff) => Number.isInteger(n) && n >= 0 && n <= max;
 const keys = (value, names) => value && typeof value === "object" &&
   !Array.isArray(value) && Object.keys(value).sort().join(" ") === names.split(" ").sort().join(" ");
 const bytes = (value) => new TextEncoder().encode(value).length;
+const HEARTBEAT_HEALTH = "telemetry_dropped fw heap_free heap_min out_peak rxq_peak";
 
 export function validateRaceFrame(frame, type) {
   if (type === "SHAKE") {
@@ -86,7 +87,9 @@ export function validateIncoming(m) {
     DEVICES_END: "v t offset next total",
     TRANSPORT_ERROR: "v t code id",
   };
-  if (!fields[m.t] || !keys(m, fields[m.t])) throw new Error("INVALID_ENVELOPE");
+  // The legacy HEARTBEAT shape stays accepted for an older Gateway.
+  const heartbeat = m.t === "HEARTBEAT" && keys(m, `${fields.HEARTBEAT} ${HEARTBEAT_HEALTH}`);
+  if (!fields[m.t] || !(heartbeat || keys(m, fields[m.t]))) throw new Error("INVALID_ENVELOPE");
   if ("b" in m && !hex16.test(m.b)) throw new Error("INVALID_BOOT");
   if ("s" in m && m.s !== null && !uuid.test(m.s)) throw new Error("INVALID_SESSION");
   if ("id" in m && !(m.t === "TRANSPORT_ERROR" && m.id === null) && !uuid.test(m.id)) {
@@ -108,6 +111,10 @@ export function validateIncoming(m) {
   if (m.t === "RADIO_RX" && m.frame.t === "ORIENTATION_LOCKED") { validateFinalFrame(m.frame); }
   if (m.t === "HEARTBEAT" && ["uptime_ms", "rx", "tx", "duplicates", "errors",
     "rx_dropped", "tx_dropped", "output_dropped"].some((key) => !uint(m[key]))) {
+    throw new Error("INVALID_HEARTBEAT");
+  }
+  if (heartbeat && (typeof m.fw !== "string" || !/^[\x21-\x7e]{0,32}$/.test(m.fw) ||
+      ["telemetry_dropped", "heap_free", "heap_min", "out_peak", "rxq_peak"].some((key) => !uint(m[key])))) {
     throw new Error("INVALID_HEARTBEAT");
   }
   if (m.t === "DEVICE_STATUS" && (!hex16.test(m.h) ||

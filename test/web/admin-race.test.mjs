@@ -23,6 +23,27 @@ test("opening uses only the existing championship route; prepare/replay use fixt
   assert.throws(() => raceCommand(admin, "cancel"), /active/);
 });
 
+test("reissue_idle is only built for missing IDLE ACKs outside an active attempt and persists with reason", () => {
+  const admin = fixtures.adminRaceFixture({ count: 7, phase: "FINISHED", valid: false, reason: "ADMIN_CANCELLED" });
+  const command = raceCommand(admin, "reissue_idle");
+  assert.deepEqual(command, { path: "/api/quest/race/admin/duel", body: {
+    session_id: admin.session_id, expected_phase_rev: 5, expected_championship_rev: command.body.expected_championship_rev,
+    expected_duel_rev: 0, action: "reissue_idle" } });
+  const body = { ...command.body, reason: "ACK IDLE perdu", confirmed: true };
+  const values = new Map();
+  const storage = { setItem: (key, value) => values.set(key, value), getItem: (key) => values.get(key) };
+  const operation = { path: command.path, body, key: "00000000-0000-4000-8000-000000000098" };
+  saveRaceOperation(storage, "https://pb.invalid", operation);
+  assert.deepEqual(loadRaceOperation(storage, "https://pb.invalid"), operation);
+  for (const bad of [{ ...body, confirmed: false }, { ...body, reason: "x" }, { ...body, duel_id: "d" },
+    { ...body, expected_duel_rev: 1 }]) {
+    values.set("quest.race.operation.v1:https://pb.invalid", JSON.stringify({ ...operation, body: bad }));
+    assert.throws(() => loadRaceOperation(storage, "https://pb.invalid"), /invalide/);
+  }
+  admin.race.private.duels[0].idle.forEach((p) => { p.acknowledged = true; });
+  assert.throws(() => raceCommand(admin, "reissue_idle"), /IDLE manquant/);
+});
+
 test("early Challenge 1 closure uses the championship route and persists a validated retry body", () => {
   const admin = fixtures.adminRaceFixture({ count: 7, phase: "WORD" });
   admin.active = true;

@@ -1,4 +1,4 @@
-import { RACE_ERRORS } from "./race.mjs";
+import { RACE_ERRORS, transportDetailText } from "./race.mjs";
 
 export const FINAL_ERRORS = {
   BAD_REQUEST: "Action ou confirmation invalide.",
@@ -156,8 +156,10 @@ export class PocketBase {
           throw error;
         }
         if (path.startsWith("/api/quest/race/") && Object.hasOwn(RACE_ERRORS, data?.error)) {
-          const error = failure("http", response.status, `${data.error} : ${RACE_ERRORS[data.error]}`);
+          const detail = transportDetailText(data.detail);
+          const error = failure("http", response.status, `${data.error} : ${RACE_ERRORS[data.error]}${detail ? ` — ${detail}` : ""}`);
           error.details.serverCode = data.error;
+          if (detail) error.details.serverDetail = data.detail;
           error.details.definitive = path.startsWith("/api/quest/race/admin/");
           throw error;
         }

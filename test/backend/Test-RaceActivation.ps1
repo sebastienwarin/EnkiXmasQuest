@@ -5,6 +5,7 @@ param(
     [ValidateRange(1, 2147483647)][int]$AssignmentRevision = 1,
     [Parameter(Mandatory = $true)][ValidateRange(0, 2147483645)][int]$LastActivationRevision,
     [ValidateRange(1, 11)][int]$Channel = 1,
+    [ValidateSet(921600, 115200)][int]$Baud = 921600,
     [string]$Capture = (Join-Path $env:TEMP ('quest-four-acks-' + [guid]::NewGuid().ToString('N') + '.jsonl'))
 )
 
@@ -16,7 +17,8 @@ if ($SessionId -cnotmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
 }
 if (Test-Path $Capture) { throw 'Capture must be a new file outside production data.' }
 $fixture = Get-Content (Join-Path $PSScriptRoot '..\fixtures\challenge-2-v2.jsonl') -First 1 | ConvertFrom-Json
-$serial = New-Object System.IO.Ports.SerialPort($Port, 115200)
+# Current Gateway firmware uses 921600; pass -Baud 115200 only for an older Gateway.
+$serial = New-Object System.IO.Ports.SerialPort($Port, $Baud)
 $serial.NewLine = "`n"
 $serial.ReadTimeout = 50
 $serial.WriteTimeout = 1000

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { Bridge } from "../../web/admin/bridge.mjs";
+import { BAUD_RATES, CLOSE_RECOVERY, WebSerialTransport } from "../../web/admin/serial.mjs";
 import { ApiError, baseUrl, diagnosticUrl } from "../../web/admin/api.mjs";
 import fixtures from "../fixtures/control-center-race.cjs";
 
@@ -23,7 +24,7 @@ class Element {
 }
 
 async function app({ sessionStorage = new Map(), confirmResult = false, mutateResult,
-  catalog = { entries: [], history: [], max_entries: 100 } } = {}) {
+  catalog = { entries: [], history: [], max_entries: 100 }, context = {} } = {}) {
   const elements = new Map([...readFileSync(new URL("../../web/admin/index.html", import.meta.url), "utf8")
     .matchAll(/id="([^"]+)"/g)].map((match) => [match[1], new Element()]));
   const listeners = new Map(), intervals = [];
@@ -95,6 +96,7 @@ async function app({ sessionStorage = new Map(), confirmResult = false, mutateRe
     DurableQueue: { open: async () => ({ all: async () => [] }) },
     loadConfig: async () => "http://localhost:8090",
     configuredUrl: (url) => url,
+    ...context,
   });
   return { controls, elements, listeners, intervals, snapshot, copied: () => copied, confirmations,
     requests: () => requests, select: (value) => { selected = value; }, mutations };
@@ -122,6 +124,40 @@ test("single start action and lifecycle status preserve maintenance guards", asy
   h.controls.render();
   assert.equal(h.elements.get("reboot-buddies").disabled, true);
   assert.match(h.elements.get("archive-status").textContent, /1 absent/);
+});
+
+test("a failed USB close keeps the port, the Web Lock and the retry action until confirmed", async () => {
+  let failClose = true, closeCalls = 0, lockReleased = 0;
+  const port = { open: async () => {}, readable: new ReadableStream(), writable: new WritableStream(),
+    async close() {
+      closeCalls++;
+      if (port.readable.locked || port.writable.locked) throw new Error("InvalidStateError: locked stream");
+      if (failClose) throw new Error("Cannot close a busy port");
+      await Promise.all([port.readable.cancel(), port.writable.abort()]);
+    } };
+  const locks = { async request(name, options, action) { await action({ name }); lockReleased++; } };
+  const h = await app({ context: { WebSerialTransport, CLOSE_RECOVERY, BAUD_RATES,
+    navigator: { clipboard: { writeText: async () => {} }, locks,
+      serial: { requestPort: async () => port, getPorts: async () => [port] } } } });
+  h.elements.get("baud-rate").value = "921600";
+  await h.elements.get("connect").onclick();
+  assert.equal(h.elements.get("disconnect").disabled, false);
+  await h.elements.get("disconnect").onclick();
+  await new Promise((done) => setImmediate(done));
+  assert.equal(closeCalls, 1);
+  assert.equal(lockReleased, 0, "the single-tab Web Lock is kept while the OS may hold the port");
+  assert.match(h.elements.get("usb-close-status").textContent, /Échec de fermeture USB.*débrancher/);
+  assert.equal(h.elements.get("disconnect").disabled, false, "close can be retried");
+  assert.equal(h.elements.get("connect").disabled, true);
+  await h.elements.get("reconnect").onclick();
+  assert.equal(closeCalls, 1, "no reopen over an unconfirmed close");
+  failClose = false;
+  await h.elements.get("disconnect").onclick();
+  await new Promise((done) => setImmediate(done));
+  assert.equal(closeCalls, 2);
+  assert.equal(lockReleased, 1);
+  assert.equal(h.elements.get("usb-close-status").textContent, "");
+  assert.equal(h.elements.get("disconnect").disabled, true);
 });
 
 test("maintenance and safe export are wired immediately, without archiving a session", async () => {

@@ -5,7 +5,7 @@ import { JsonLines, encode, validateIncoming } from "../../web/admin/protocol.mj
 import { PocketBase, ApiError, Realtime, baseUrl, retryDelay } from "../../web/admin/api.mjs";
 import { Bridge } from "../../web/admin/bridge.mjs";
 import { GatewaySimulator } from "../../web/admin/simulator.mjs";
-import { WebSerialTransport } from "../../web/admin/serial.mjs";
+import { CLOSE_RECOVERY, WebSerialTransport } from "../../web/admin/serial.mjs";
 import domain from "../../backend/pocketbase/pb_hooks/quest_domain.js";
 
 const fixtures = (name) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8")
@@ -64,6 +64,14 @@ test("shared USB fixtures validate; shared host vectors keep compact bytes and f
   }
   assert.throws(() => encode({ ...tx, extra: true }), /INVALID_TX/);
   assert.throws(() => validateIncoming({ ...heartbeat, errors: -1 }), /INVALID_HEARTBEAT/);
+  // Legacy HEARTBEAT stays valid; partial or malformed health fields are refused.
+  const legacy = Object.fromEntries(Object.entries(heartbeat).filter(([key]) =>
+    !["telemetry_dropped", "fw", "heap_free", "heap_min", "out_peak", "rxq_peak"].includes(key)));
+  assert.deepEqual(validateIncoming(legacy), legacy);
+  assert.throws(() => validateIncoming({ ...legacy, fw: "gw-12.3.0" }), /INVALID_ENVELOPE/);
+  assert.throws(() => validateIncoming({ ...heartbeat, fw: "x".repeat(33) }), /INVALID_HEARTBEAT/);
+  assert.throws(() => validateIncoming({ ...heartbeat, fw: 12 }), /INVALID_HEARTBEAT/);
+  assert.throws(() => validateIncoming({ ...heartbeat, heap_min: -1 }), /INVALID_HEARTBEAT/);
   assert.throws(() => validateIncoming({ ...ready, v: 2 }), /INVALID_V2_ENVELOPE/);
   assert.throws(() => validateIncoming({ ...rx, duplicate: 1 }), /INVALID_RADIO_RX/);
 });
@@ -504,7 +512,7 @@ test("outbox session change cannot emit a different session under the current HO
   assert.ok(h.logs.some((entry) => entry.message.includes("autre session")));
 });
 
-test("WebSerial mock opens 115200, processes chunks, releases locks and reopens authorized port", async () => {
+test("WebSerial mock opens 921600 by default, 115200 rollback on demand, processes chunks and reopens authorized port", async () => {
   const messages = [], errors = [], writes = [];
   let input, options, closed = 0, requests = 0;
   const makePort = () => ({
@@ -518,7 +526,7 @@ test("WebSerial mock opens 115200, processes chunks, releases locks and reopens 
   const transport = new WebSerialTransport(serial, (message) => messages.push(message),
     (error) => errors.push(error), () => {});
   await transport.open();
-  assert.equal(options.baudRate, 115200);
+  assert.equal(options.baudRate, 921600);
   input.enqueue(text(`${JSON.stringify(ready)}\n`));
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(messages, [ready]);
@@ -533,6 +541,13 @@ test("WebSerial mock opens 115200, processes chunks, releases locks and reopens 
   assert.equal(requests, 1);
   await transport.close();
   assert.equal(errors.length, 0);
+  port = makePort();
+  const rollback = new WebSerialTransport(serial, () => {}, (error) => errors.push(error), () => {}, { baudRate: 115200 });
+  await rollback.open();
+  assert.equal(options.baudRate, 115200);
+  assert.equal(rollback.diagnostics().baud_rate, 115200);
+  await rollback.close();
+  assert.throws(() => new WebSerialTransport(serial, () => {}, () => {}, () => {}, { baudRate: 57600 }), /non supporté/);
 });
 
 test("WebSerial unplug reports failure and frees the port without an optimistic reconnect", async () => {
@@ -554,6 +569,28 @@ test("WebSerial unplug reports failure and frees the port without an optimistic 
   assert.deepEqual(errors, ["USB unplugged"]);
   assert.equal(transport.port, null);
   assert.equal(port.writable.locked, false);
+  assert.match(transport.diagnostics().closes[0].reason, /^read_error: Error USB unplugged/);
+});
+
+test("a WebSerial handler exception is counted and reported but never closes the port", async () => {
+  let input, closed = 0;
+  const handled = [], errors = [];
+  const port = { open: async () => {}, close: async () => { closed++; },
+    readable: new ReadableStream({ start(controller) { input = controller; } }), writable: new WritableStream() };
+  const transport = new WebSerialTransport({ requestPort: async () => port }, async (message) => {
+    if (message.t === "HEARTBEAT") throw new Error("handler bug");
+    handled.push(message.t);
+  }, (error) => errors.push(error.message), () => {});
+  await transport.open();
+  input.enqueue(text(`${JSON.stringify(heartbeat)}\n${JSON.stringify(ready)}\n`));
+  for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done));
+  assert.deepEqual(handled, ["GATEWAY_READY"], "the following line is still processed");
+  assert.equal(closed, 0);
+  assert.ok(transport.port);
+  assert.equal(transport.diagnostics().handlerErrors, 1);
+  assert.ok(errors.some((message) => /handler bug/.test(message)));
+  await transport.close();
+  assert.equal(transport.diagnostics().closes.at(-1).reason, "operator");
 });
 
 test("a stalled USB write times out instead of holding the bridge indefinitely", async () => {
@@ -566,6 +603,74 @@ test("a stalled USB write times out instead of holding the bridge indefinitely",
   assert.ok(Date.now() - at >= 2900 && Date.now() - at < 5000);
   assert.equal(aborted, true);
   await assert.rejects(transport.send({ v: 1, t: "HOST_STATUS" }), /reconnecter/);
+});
+
+// Web Serial close(): rejects while a stream is locked, otherwise cancels/aborts both streams first;
+// a native WritableStream abort waits for the in-flight write to settle.
+function nativePort({ failures = 0, stallFrom = Infinity } = {}) {
+  let input, writes = 0, releaseWrite;
+  const state = { closeCalls: 0, closed: false, aborted: false };
+  const port = {
+    open: async () => {},
+    readable: new ReadableStream({ start(controller) { input = controller; } }),
+    writable: new WritableStream({
+      write: () => (++writes >= stallFrom ? new Promise((resolve) => { releaseWrite = resolve; }) : undefined),
+      abort: () => { state.aborted = true; },
+    }),
+    async close() {
+      state.closeCalls++;
+      if (port.readable.locked || port.writable.locked) throw new Error("InvalidStateError: locked stream");
+      if (state.closeCalls <= failures) throw new Error("Cannot close a busy port");
+      await Promise.all([port.readable.cancel(), port.writable.abort()]);
+      state.closed = true;
+    },
+  };
+  return { port, state, input: () => input, releaseWrite: () => releaseWrite() };
+}
+
+test("a rejected port.close keeps the port handle, refuses reuse and closes on retry", async () => {
+  const native = nativePort({ failures: 1 }), errors = [], closes = [];
+  const transport = new WebSerialTransport({ requestPort: async () => native.port }, () => {},
+    (error) => errors.push(error.message), (confirmed) => closes.push(confirmed));
+  await transport.open();
+  assert.equal(await transport.close(), false);
+  assert.equal(transport.port, native.port, "never reported closed while the OS may hold it");
+  assert.equal(transport.diagnostics().close_state, "close_failed");
+  assert.deepEqual(closes, [false]);
+  assert.equal(native.port.readable.locked || native.port.writable.locked, false, "stream locks released");
+  assert.ok(errors.some((message) => /Cannot close a busy port/.test(message) && message.includes(CLOSE_RECOVERY)));
+  await assert.rejects(transport.send(sync), /reconnecter/);
+  await assert.rejects(transport.open(), (error) => error.message === CLOSE_RECOVERY);
+  assert.equal(await transport.close(), true);
+  assert.equal(native.state.closeCalls, 2, "the retry reaches the native close again");
+  assert.equal(native.state.closed, true);
+  assert.equal(transport.port, null);
+  assert.deepEqual(closes, [false, true]);
+  assert.equal(transport.diagnostics().closeAttempts, 2);
+});
+
+test("a stalled native write keeps the close pending until the write settles, without a second close", async () => {
+  const native = nativePort({ stallFrom: 2 }), errors = [], closes = [];
+  const transport = new WebSerialTransport({ requestPort: async () => native.port }, () => {},
+    (error) => errors.push(error.message), (confirmed) => closes.push(confirmed), { closeTimeoutMs: 100 });
+  await transport.open();
+  await assert.rejects(transport.send(sync), /Timeout ecriture USB/);
+  assert.equal(native.state.aborted, false, "a real WritableStream abort waits for the in-flight write");
+  assert.equal(await transport.close(), false);
+  assert.equal(transport.diagnostics().close_state, "close_pending");
+  assert.equal(transport.port, native.port);
+  assert.equal(native.port.writable.locked, false);
+  assert.equal(await transport.close(), false);
+  assert.equal(native.state.closeCalls, 1, "a pending native close is awaited again, never duplicated");
+  assert.deepEqual(closes, [false, false]);
+  assert.ok(errors.some((message) => /non confirmée après 100 ms/.test(message)));
+  native.releaseWrite();
+  for (let i = 0; i < 20 && transport.port; i++) await new Promise((done) => setTimeout(done, 5));
+  assert.equal(native.state.aborted, true);
+  assert.equal(native.state.closed, true);
+  assert.equal(transport.port, null);
+  assert.deepEqual(closes, [false, false, true], "late confirmation frees the port exactly once");
+  assert.equal(transport.diagnostics().closes.at(-1).reason, "close_confirmed_late");
 });
 
 test("simulator emits real V1 RX envelopes, but never creates a business EVENT_ACK", async () => {

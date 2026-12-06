@@ -130,15 +130,56 @@ function clockBounds(ingress, ms, now) {
   return { clock_valid: upper - lower <= 100, lower, upper };
 }
 
-function healthReason(app, ingress, now, activationOnly = false) {
-  if (!ingress || !(ingress.compatible === true || (activationOnly && ingress.activation_compatible === true)) || ingress.lost !== 0 ||
-      now < ingress.health_at || now - ingress.health_at > 3000 ||
-      now >= ingress.lease_until) return "TRANSPORT_UNHEALTHY";
-  if (ingress.high_r > ingress.last_r && now - ingress.gap_since >= 2000) return "RX_GAP";
-  if (!clockBounds(ingress, ingress.last_ms, now).clock_valid) return "CLOCK_INVALID";
+// Gateway race losses counted before a qualified, reconciled health between duels are
+// historical; any loss above this frozen baseline still disqualifies the transport.
+const newLosses = (ingress) => ingress.lost - (ingress.lost_baseline || 0);
+
+function clockDetail(ingress, now) {
+  const c = ingress.calibration;
+  if (!c) return { code: "CLOCK_MISSING" };
+  if (now < c.at || now - c.at > 5000) return { code: "CLOCK_STALE", age_ms: now - c.at };
+  const bounds = clockBounds(ingress, ingress.last_ms, now);
+  return bounds.clock_valid ? null : { code: "CLOCK_WIDE", width_ms: Math.round(bounds.upper - bounds.lower) };
+}
+
+// Coarse reason codes are a stable contract; detail only explains them to the operator.
+function transportCheck(app, ingress, now, activationOnly = false) {
+  const unhealthy = (detail) => ({ reason: "TRANSPORT_UNHEALTHY", detail });
+  if (!ingress) return unhealthy({ code: "NO_EPOCH" });
+  if (now >= ingress.lease_until) return unhealthy({ code: "LEASE_EXPIRED" });
+  if (!ingress.health_at) return unhealthy({ code: "HEALTH_MISSING" });
+  if (now < ingress.health_at || now - ingress.health_at > 3000) {
+    return unhealthy({ code: "HEALTH_STALE", age_ms: now - ingress.health_at });
+  }
+  if (!(ingress.compatible === true || (activationOnly && ingress.activation_compatible === true))) {
+    return unhealthy({ code: "LANE_INCOMPATIBLE" });
+  }
+  if (ingress.incident) return unhealthy({ code: "TRANSPORT_INCIDENT", incident: ingress.incident });
+  if (newLosses(ingress) > 0) {
+    return unhealthy({ code: "RX_LOSS", lost: ingress.lost, baseline: ingress.lost_baseline || 0 });
+  }
+  if (ingress.high_r > ingress.last_r && now - ingress.gap_since >= 2000) {
+    return { reason: "RX_GAP", detail: { code: "RX_GAP", last_r: ingress.last_r, high_r: ingress.high_r } };
+  }
+  const clock = clockDetail(ingress, now);
+  if (clock) return { reason: "CLOCK_INVALID", detail: clock };
   const tick = clockRow(app).getFloat("last_tick");
-  if (tick > now || now - tick > 2000) return "WATCHDOG_UNAVAILABLE";
+  if (tick > now || now - tick > 2000) {
+    return { reason: "WATCHDOG_UNAVAILABLE", detail: { code: "WATCHDOG_UNAVAILABLE" } };
+  }
   return null;
+}
+
+function prepareCheck(app, ingress, now) {
+  const check = transportCheck(app, ingress, now, true);
+  if (check) return check;
+  return ingress.high_r !== ingress.last_r ? { reason: "RX_PENDING",
+    detail: { code: "RX_PENDING", last_r: ingress.last_r, high_r: ingress.high_r } } : null;
+}
+
+function healthReason(app, ingress, now, activationOnly = false) {
+  const check = transportCheck(app, ingress, now, activationOnly);
+  return check ? check.reason : null;
 }
 
 function expireInTransaction(app, session, now, recovering) {
@@ -159,7 +200,8 @@ function expireInTransaction(app, session, now, recovering) {
   const failureAt = Math.min(overdueRecovery ? Infinity : ingress.health_at + 3000,
     overdueRecovery ? Infinity : ingress.lease_until,
     ingress.compatible ? Infinity : ingress.health_at,
-    ingress.lost ? ingress.health_at : Infinity,
+    newLosses(ingress) > 0 ? ingress.health_at : Infinity,
+    ingress.incident ? ingress.incident.at : Infinity,
     ingress.high_r > ingress.last_r ? ingress.gap_since + 2000 : Infinity,
     overdueRecovery ? Infinity : ingress.calibration ? ingress.calibration.at + 5000 : 0);
   if (failureAt <= now && failureAt < duel.deadline_at) {
@@ -414,12 +456,14 @@ function prepare(app, session, fixtureId, now) {
   const fixture = app.findRecordById("quest_race_fixtures", fixtureId);
   if (fixture.getString("session_uuid") !== id || fixture.getString("result_duel_id")) fail(409, "INVALID_FIXTURE");
   const previous = rows(app, "quest_duels", id);
-  if (previous.some((r) => (parse(r).idle || []).some((p) => !p.acknowledged))) fail(503, "IDLE_ACKS_PENDING");
+  const pendingIdle = previous.reduce((count, r) => count + (parse(r).idle || []).filter((p) => !p.acknowledged).length, 0);
+  if (pendingIdle) fail(503, "IDLE_ACKS_PENDING", { pending: pendingIdle });
   if (previous.length >= 100) fail(409, "ATTEMPT_LIMIT");
   const championship = parse(session, "race_json");
-  if (!championship.gb) fail(503, "RACE_NOT_READY");
+  if (!championship.gb) fail(503, "RACE_NOT_READY", { transport: "NO_EPOCH", code: "NO_EPOCH" });
   const ingress = parse(ingressRow(app, id, championship.gb));
-  if (healthReason(app, ingress, now, true) || ingress.high_r !== ingress.last_r) fail(503, "RACE_NOT_READY");
+  const transport = prepareCheck(app, ingress, now);
+  if (transport) fail(503, "RACE_NOT_READY", { transport: transport.reason, ...transport.detail });
   const teams = [fixture.getString("team_a"), fixture.getString("team_b")];
   const assignments = rows(app, "quest_assignments", id, "+team_id,+position", 70)
     .filter((a) => a.getBool("active") && teams.includes(a.getString("team_id")));
@@ -457,6 +501,47 @@ function prepare(app, session, fixtureId, now) {
   session.set("race_activation_rev", n);
   saveDuel(app, session, row, duel);
   return duel;
+}
+
+// Unacknowledged IDLE intents may be stuck for good: a lost RACE_ACK after the Gateway's
+// bounded attempts, or a Gateway reboot whose activation quota refuses the same n again.
+// They are superseded (never silently acknowledged) by fresh intents with a new command
+// id and a higher n; Buddies accept a higher n with on=false. Only current entries can be ACKed.
+function reissueIdle(app, session, user, reason, now) {
+  checkSession(session);
+  if (session.getString("active_duel_id")) fail(409, "DUEL_ACTIVE");
+  const id = session.getString("session_uuid");
+  const stale = rows(app, "quest_duels", id).filter((r) => (parse(r).idle || []).some((p) => !p.acknowledged));
+  if (!stale.length) fail(409, "NO_PENDING_IDLE");
+  const n = session.getInt("race_activation_rev") + 1;
+  if (n > 0x7fffffff) fail(409, "REVISION_EXHAUSTED");
+  session.set("race_activation_rev", n);
+  let count = 0;
+  for (const row of stale) {
+    const duel = parse(row);
+    const superseded = [];
+    duel.idle = duel.idle.map((idle) => {
+      if (idle.acknowledged) return idle;
+      const command = find(app, "quest_command_outbox", "operation_id = {:id}", { id: idle.id });
+      if (command) {
+        command.set("business_status", "cancelled");
+        command.set("transport_status", "cancelled");
+        app.save(command);
+      }
+      superseded.push({ to: idle.to, id: idle.id, n: idle.n });
+      const { acknowledged, ...frame } = idle;
+      const fresh = { ...frame, id: base.randomUuid(), n };
+      base.enqueueCommand(app, id, fresh, fresh.to);
+      count++;
+      return { ...fresh, acknowledged: false };
+    });
+    duel.idle_reissues = [...(duel.idle_reissues || []).slice(-19),
+      { at: now, by: user.id, reason, n, superseded }];
+    row.set("data_json", JSON.stringify(duel));
+    app.save(row);
+  }
+  bump(app, session);
+  return { reissued: count, n };
 }
 
 function validFirmwareAllowlist(value) {
@@ -511,8 +596,9 @@ function firmwareSnapshot(app, session) {
 
 function readinessDetails(app, session, duel, now) {
   const ingress = parse(ingressRow(app, duel.session_id, duel.gb));
-  const transportReason = healthReason(app, ingress, now) ||
-    (ingress.high_r !== ingress.last_r ? "RX_PENDING" : null);
+  const transport = transportCheck(app, ingress, now) ||
+    (ingress.high_r !== ingress.last_r ? { reason: "RX_PENDING", detail: { code: "RX_PENDING" } } : null);
+  const transportReason = transport ? transport.reason : null;
   const settings = firmwareSettings(session);
   const configurationBlockers = settings.valid ? [] : ["INVALID_FIRMWARE_ALLOWLIST"];
   const participants = duel.participants.map((p) => {
@@ -554,7 +640,8 @@ function readinessDetails(app, session, duel, now) {
   });
   return { reason: transportReason ? "TRANSPORT_NOT_READY" :
     configurationBlockers.length || participants.some((p) => p.blockers.length) ? "PARTICIPANTS_NOT_READY" : null,
-    transport_reason: transportReason, configuration_blockers: configurationBlockers, participants };
+    transport_reason: transportReason, transport_detail: transport ? transport.detail : null,
+    configuration_blockers: configurationBlockers, participants };
 }
 
 function readyReason(app, session, duel, now) {
@@ -648,7 +735,10 @@ function beginProbe(app, input) {
   let probe;
   app.runInTransaction((tx) => {
     const { row, data } = owned(tx, input, Date.now());
-    probe = { id: base.randomUuid(), t0: Date.now() };
+    // Only Gateway times acquired before t0 were sampled before the reply; later
+    // observations may legitimately overtake the reply on the server.
+    probe = { id: base.randomUuid(), t0: Date.now(),
+      floor_ms: Math.max(data.last_ms || 0, data.status_ms || 0) };
     data.probe = probe;
     row.set("data_json", JSON.stringify(data)); tx.save(row);
     return null;
@@ -656,21 +746,31 @@ function beginProbe(app, input) {
   return probe;
 }
 
-function acceptClock(app, input, reply) {
+function acceptClock(app, input, reply, received = Date.now()) {
   if (!quest.exactKeys(reply, ["v", "t", "id", "gb", "ms"]) || reply.v !== 2 ||
       reply.t !== "CLOCK_REPLY" || reply.gb !== input.gb || !domain.uint(reply.ms, 0xffffffff)) fail(422, "INVALID_CLOCK");
   expireDueDuels(app, Date.now());
+  let accepted = null;
   app.runInTransaction((tx) => {
-    const now = Date.now(), { row, data } = owned(tx, input, now);
-    if (!data.probe || data.probe.id !== reply.id || now < data.probe.t0 ||
-        reply.ms < data.last_ms || reply.ms < (data.status_ms || 0) ||
-        now - data.probe.t0 > 100) fail(503, "CLOCK_UNQUALIFIED");
-    data.calibration = { lower: data.probe.t0 - reply.ms, upper: now - reply.ms, at: now };
+    const { row, data } = owned(tx, input, Date.now());
+    // The reply reached the server at handler entry: local queueing after that
+    // instant must not widen the window, and the bound stays valid since ms was sampled earlier.
+    const probe = data.probe, windowMs = probe ? received - probe.t0 : null;
+    const rejected = !probe ? "PROBE_MISSING" : probe.id !== reply.id ? "PROBE_MISMATCH" :
+      received < probe.t0 ? "PROBE_REVERSED" :
+      reply.ms < (Number.isInteger(probe.floor_ms) ? probe.floor_ms :
+        Math.max(data.last_ms || 0, data.status_ms || 0)) ? "GATEWAY_MS_REVERSED" :
+      windowMs > 100 ? "WINDOW_TOO_WIDE" : null;
+    if (rejected) fail(503, "CLOCK_UNQUALIFIED", { code: rejected, window_ms: windowMs, budget_ms: 100 });
+    data.calibration = { lower: probe.t0 - reply.ms, upper: received - reply.ms, at: received };
     data.probe = null;
     row.set("data_json", JSON.stringify(data)); tx.save(row);
+    accepted = { window_ms: windowMs, budget_ms: 100 };
     return null;
   });
   refreshReady(app, input.session_id);
+  // Successful windows are exposed too: the budget can only be assessed on the full distribution.
+  return accepted;
 }
 
 function recordHealth(app, input, status) {
@@ -688,6 +788,17 @@ function recordHealth(app, input, status) {
     data.high_r = status.last_r; data.health_at = now; data.lease_until = now + domain.LEASE_TTL_MS;
     data.compatible = status.compatible; data.lost = status.lost;
     data.status_ms = status.ms;
+    // Absorb historical losses only between duels, on a reconciled cursor and a qualified
+    // transport/clock; the baseline is therefore frozen from PREPARING until the duel ends.
+    const session = base.sessionByUuid(tx, input.session_id);
+    if (data.lost > (data.lost_baseline || 0) && !session.getString("active_duel_id") &&
+        parse(session, "race_json").gb === input.gb && !data.incident &&
+        (data.compatible === true || data.activation_compatible === true) &&
+        data.last_r === data.high_r && clockBounds(data, status.ms, now).clock_valid) {
+      data.lost_baseline = data.lost;
+      data.baseline_at = now;
+      data.baseline_count = (data.baseline_count || 0) + 1;
+    }
     row.set("data_json", JSON.stringify(data)); tx.save(row);
     return null;
   });
@@ -754,16 +865,19 @@ function acknowledgeActivation(app, frame, transport) {
 
 function bridgeControl(e, action) {
   return base.run(e, () => {
+    // Clock windows end when the reply reached the server, not after auth/expiry work.
+    const received = Date.now();
     const user = base.actor(e, "quest_bridge"), input = base.body(e);
     const extra = action === "epoch" ? ["last_r", "caps"] : action === "clock" ? ["reply"] :
       action === "health" ? ["status"] : action === "events" ? ["lines"] :
-      action === "gap" ? ["gap"] : [];
+      action === "gap" ? ["gap"] : action === "retire" ? ["archive"] : [];
     if (!quest.exactKeys(input, ["session_id", "gb", "instance_id"].concat(extra))) fail(422, "INVALID_EPOCH");
     const connection = { session_id: input.session_id, gb: input.gb, instance_id: input.instance_id, owner: user.id };
     if (action === "cursor") {
       const { data } = owned($app, connection, Date.now());
       return e.json(200, { cursor: data.last_r });
     }
+    if (action === "retire") return e.json(200, retireEpoch($app, connection, input.archive));
     if (action === "events") {
       try {
         return e.json(200, processOrdered($app, connection, input.lines));
@@ -793,7 +907,7 @@ function bridgeControl(e, action) {
       return e.json(200, { last_r: ingress.last_r });
     }
     if (action === "probe") return e.json(200, { id: beginProbe($app, connection).id });
-    if (action === "clock") acceptClock($app, connection, input.reply);
+    if (action === "clock") return e.json(200, acceptClock($app, connection, input.reply, received));
     else {
       const status = input.status;
       if (!quest.exactKeys(status, ["v", "t", "gb", "last_r", "ms", "lost"])) fail(422, "INVALID_HEALTH");
@@ -804,10 +918,57 @@ function bridgeControl(e, action) {
   });
 }
 
+// Local SHAKE rows of a retired epoch (Gateway reboot, other session) block the ordered lane by
+// design. Their disposal is audited server-side and refused while that epoch may still matter:
+// a live lease on the championship epoch or a non-finished duel bound to it.
+function retireEpoch(app, connection, archive) {
+  if (!quest.exactKeys(archive, ["rows", "first_r", "last_r", "reason"]) ||
+      !domain.uint(archive.rows, 100000) || !archive.rows ||
+      !domain.uint(archive.first_r, 0xffffffff) || !domain.uint(archive.last_r, 0xffffffff) ||
+      archive.first_r > archive.last_r || typeof archive.reason !== "string" ||
+      archive.reason.trim().length < 8 || archive.reason.length > 240) fail(422, "INVALID_ARCHIVE");
+  let result;
+  app.runInTransaction((tx) => {
+    const now = Date.now();
+    const session = base.sessionByUuid(tx, connection.session_id);
+    const championship = parse(session, "race_json");
+    const row = find(tx, "quest_race_ingress", "session_uuid = {:s} && gb = {:gb}",
+      { s: connection.session_id, gb: connection.gb });
+    const ingress = row ? parse(row) : null;
+    if (ingress && championship.gb === connection.gb && ingress.lease_until > now) fail(409, "BRIDGE_LEASE_CONFLICT");
+    const active = currentDuel(tx, session);
+    if (active && parse(active).gb === connection.gb) fail(409, "DUEL_ACTIVE");
+    // No durable audit target (no ingress row, no championship opened): disposal is refused, the
+    // client keeps its rows. race_json exists from championship opening, before any ranked SHAKE.
+    if (!row && !session.getString("race_json")) fail(409, "ARCHIVE_UNAUDITABLE");
+    const cursor = ingress ? ingress.last_r : null;
+    const entry = { at: now, by: connection.owner, gb: connection.gb, rows: archive.rows,
+      first_r: archive.first_r, last_r: archive.last_r, cursor,
+      undelivered: Math.max(0, archive.last_r - Math.max(archive.first_r - 1, cursor || 0)),
+      reason: archive.reason.trim() };
+    if (row) {
+      ingress.retired = [...(ingress.retired || []).slice(-9), entry];
+      row.set("data_json", JSON.stringify(ingress)); tx.save(row);
+    }
+    // Never create race_json here: its mere presence closes the WORD -> championship path.
+    if (session.getString("race_json")) {
+      championship.epoch_archives = [...(championship.epoch_archives || []).slice(-19), entry];
+      session.set("race_json", JSON.stringify(championship));
+      if (session.getBool("active")) bump(tx, session);
+      else tx.save(session);
+    }
+    result = { archived: true, audited: true, cursor,
+      undelivered: entry.undelivered };
+    return null;
+  });
+  return result;
+}
+
 function recordTransportIncident(app, connection, reason, rank) {
   app.runInTransaction((tx) => {
     const now = Date.now(), { row, data } = owned(tx, connection, now);
-    data.lost = Math.max(1, data.lost);
+    // Backend incident, kept apart from the Gateway hardware counter so later
+    // monotone health reports stay accepted; it still disqualifies this epoch.
     data.incident = { reason, r: rank || null, at: now };
     row.set("data_json", JSON.stringify(data)); tx.save(row);
     const session = base.sessionByUuid(tx, connection.session_id);
@@ -930,12 +1091,14 @@ function snapshotInTransaction(app, session, privateView) {
   if (privateView) {
     const details = active ? readinessDetails(app, session, active, now) : null;
     // Same transport precondition as prepare(), so the Admin explains a refusal before it happens.
-    const prepareTransport = !ingress ? "NO_EPOCH" : now >= ingress.lease_until ? "LEASE_EXPIRED" :
-      healthReason(app, ingress, now, true) || (ingress.high_r !== ingress.last_r ? "RX_PENDING" : null);
+    const prepare = !ingress ? { reason: "NO_EPOCH", detail: { code: "NO_EPOCH" } } :
+      now >= ingress.lease_until ? { reason: "LEASE_EXPIRED", detail: { code: "LEASE_EXPIRED" } } :
+      prepareCheck(app, ingress, now);
     result.private = { duels: allDuels, ingress,
       watchdog_last_tick: clockRow(app).getFloat("last_tick"),
       readiness: details ? details.reason : null, readiness_details: details,
-      prepare_transport: prepareTransport,
+      prepare_transport: prepare ? prepare.reason : null,
+      prepare_transport_detail: prepare ? prepare.detail : null,
       preparation_timed_out: !!active && active.state === "PREPARING" && now - active.prepared_at >= 30000 };
   }
   return result;
@@ -1004,8 +1167,9 @@ function adminMutation(e, championshipRoute) {
     const keys = championshipRoute ? ["session_id", "expected_phase_rev", "action",
       ...(["close_word", "enter_championship"].includes(input.action) ? ["reason", "confirmed"] : [])] :
       ["session_id", "expected_phase_rev", "expected_championship_rev", "expected_duel_rev", "action",
-        ...(input.action === "prepare" || input.action === "replay" ? ["fixture_id"] : ["duel_id"]),
-        ...(input.action === "cancel" ? ["reason", "confirmed"] : [])];
+        ...(input.action === "prepare" || input.action === "replay" ? ["fixture_id"] :
+          input.action === "reissue_idle" ? [] : ["duel_id"]),
+        ...(input.action === "cancel" || input.action === "reissue_idle" ? ["reason", "confirmed"] : [])];
     if (!quest.exactKeys(input, keys) || !quest.isUuid(input.session_id) ||
         !domain.uint(input.expected_phase_rev, 0x7fffffff) ||
         (!championshipRoute && (!domain.uint(input.expected_championship_rev, 0x7fffffff) ||
@@ -1042,6 +1206,14 @@ function adminMutation(e, championshipRoute) {
           if ((input.action === "prepare" && attempts.length) ||
               (input.action === "replay" && !attempts.length)) fail(409, "INVALID_PHASE");
           prepare(tx, session, input.fixture_id, Date.now());
+        } else if (input.action === "reissue_idle") {
+          if (input.expected_duel_rev !== 0) fail(409, "STALE_REVISION");
+          if (input.confirmed !== true || typeof input.reason !== "string" ||
+              input.reason.trim().length < 8 || input.reason.length > 240) fail(400, "BAD_REQUEST");
+          const reissue = reissueIdle(tx, session, user, input.reason.trim(), Date.now());
+          response = { session_id: input.session_id, phase: session.getString("phase"),
+            phase_rev: session.getInt("phase_rev"), championship_rev: session.getInt("championship_rev"),
+            duel_id: null, idle_reissue: reissue };
         } else {
           const row = duelRow(tx, input.session_id, input.duel_id), duel = parse(row);
           if (duel.rev !== input.expected_duel_rev) fail(409, "STALE_REVISION");

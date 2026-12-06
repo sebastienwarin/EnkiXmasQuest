@@ -40,6 +40,16 @@ authorized bridge lease, then requalifies session, Gateway boot, health, clock
 and cursor. A send or `DRIVER_ACCEPTED` status is not a Buddy or server
 acknowledgement.
 
+Select 921600 baud for the current Gateway firmware or 115200 for an older
+firmware before connecting. Admin remembers the selection. If port closure is
+not confirmed, follow the displayed recovery instructions; the port and
+single-owner lock remain held until closure succeeds.
+
+The race controls provide audited cancellation and reissue of missing IDLE
+commands. The transport controls also offer audited archival of an old local
+SHAKE epoch when the server permits it. Neither operation invents a Buddy
+acknowledgement or a gesture; see [Bridge Reliability](../../docs/Bridge-Reliability.md).
+
 The integrated simulator has no physical radio, Buddy NVS, sensor, or
 event-scale model. It still sends mutations to the configured PocketBase
 instance; use a disposable local database and never operate it against a live

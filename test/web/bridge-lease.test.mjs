@@ -195,7 +195,7 @@ test("late health/probe/clock responses cannot change a replacement session or G
         let pending;
         if (endpoint === "/clock") {
           b.raceProbe = uuid(802);
-          pending = b.receive({ t: "CLOCK_REPLY", gb: GB, id: b.raceProbe, ms: 2 });
+          pending = b.receive({ t: "CLOCK_REPLY", gb: GB, id: b.raceProbe, ms: 2 }).then(() => b.clockPending);
         } else pending = b.renewLease();
         await settle();
         assert.ok(h.calls.some((p) => p.endsWith(endpoint)));
@@ -480,4 +480,149 @@ test("a 90 s network cut logs each background failure once, one reminder per min
   assert.deepEqual(h.server.events, [1, 2, 3, 4, 5]);
   assert.deepEqual([...h.server.acks.values()], [1]);
   assert.equal(h.store.items.size, 0);
+});
+
+test("CLOCK_REPLY never awaits HTTP in the serial loop and keeps a single probe in flight", async () => {
+  const h = delayedBridge("/clock"), b = h.b;
+  b.raceProbe = uuid(810);
+  await b.receive({ t: "CLOCK_REPLY", gb: GB, id: uuid(810), ms: 2 });
+  assert.equal(b.clock.inFlight, true, "receive returned while the clock POST is pending");
+  await b.receive({ t: "HEARTBEAT", b: GB, s: SESSION });
+  b.raceStatus = { at: 10000, body: { gb: GB, last_r: 0, ms: 3 } };
+  await b.renewLease();
+  assert.ok(!h.calls.includes("HOST_CLOCK"), "no concurrent probe while a reply is being qualified");
+  h.resolve({ ok: true });
+  await b.clockPending;
+  assert.deepEqual({ replies: b.clock.replies, accepted: b.clock.accepted, inFlight: b.clock.inFlight },
+    { replies: 1, accepted: 1, inFlight: false });
+  b.raceStatus = { at: 10000, body: { gb: GB, last_r: 0, ms: 4 } };
+  await b.renewLease();
+  assert.ok(h.calls.includes("HOST_CLOCK"));
+  assert.equal(b.diagnostics().race.clock.probes, 1);
+});
+
+test("unqualified clock replies are visible and re-probed with a bounded jittered retry", async () => {
+  const h = delayedBridge("/clock"), b = h.b;
+  const logs = [];
+  b.log = (level, message) => logs.push({ level, message });
+  const detail = { code: "WINDOW_TOO_WIDE", window_ms: 140, budget_ms: 100 };
+  b.api.request = async () => { throw new ApiError(503, "Refus HTTP PocketBase (CLOCK_UNQUALIFIED)",
+    { serverCode: "CLOCK_UNQUALIFIED", kind: "http", serverDetail: detail }); };
+  const delays = [];
+  for (let i = 0; i < 5; i++) {
+    b.nextRace = 10000 + 2000;
+    await b.postClock(b.raceConnection, b.generation, { t: "CLOCK_REPLY", gb: GB, id: uuid(820 + i), ms: 2 });
+    delays.push(b.nextRace - 10000);
+  }
+  assert.deepEqual(delays, [350, 350, 350, 2000, 2000], "3 quick retries then the normal cadence");
+  assert.deepEqual({ unqualified: b.clock.unqualified, retries: b.clock.retries, consecutive: b.clock.consecutive },
+    { unqualified: 5, retries: 3, consecutive: 5 });
+  assert.deepEqual(b.clock.lastRejection, detail);
+  assert.equal(b.clock.lastWindowMs, 140);
+  assert.equal(logs.filter((l) => l.level === "error" && /Sonde horloge non qualifiee/.test(l.message)).length, 1,
+    "visible once, then rate-limited");
+  b.api.request = async () => ({ ok: true });
+  await b.postClock(b.raceConnection, b.generation, { t: "CLOCK_REPLY", gb: GB, id: uuid(830), ms: 2 });
+  assert.equal(b.clock.consecutive, 0);
+  assert.ok(logs.some((l) => /Sonde horloge qualifiee retabli/.test(l.message)));
+});
+
+test("accepted clock probes record the server window and the full probe path for the budget assessment", async () => {
+  const h = delayedBridge("/none"), b = h.b;
+  let t = 10000;
+  b.now = () => t;
+  b.api.request = async (path) => {
+    if (path.endsWith("/probe")) { t += 30; return { id: uuid(840) }; }
+    if (path.endsWith("/clock")) { t += 25; return { window_ms: 62, budget_ms: 100 }; }
+    return {};
+  };
+  b.transport = { async send() { t += 5; } };
+  b.raceStatus = { at: t, body: { gb: GB, last_r: 0, ms: 2 } };
+  await b.renewLease();
+  t += 20;
+  await b.receive({ t: "CLOCK_REPLY", gb: GB, id: uuid(840), ms: 3 });
+  await b.clockPending;
+  const diag = b.diagnostics();
+  assert.deepEqual({ accepted: diag.race.clock.accepted, lastWindowMs: diag.race.clock.lastWindowMs,
+    lastAcceptedWindowMs: diag.race.clock.lastAcceptedWindowMs, lastPathMs: diag.race.clock.lastPathMs,
+    budgetMs: diag.race.clock.budgetMs },
+  { accepted: 1, lastWindowMs: 62, lastAcceptedWindowMs: 62, lastPathMs: 80, budgetMs: 100 });
+  assert.equal(diag.timings.clock_server_window_ms.max, 62);
+  assert.equal(diag.timings.clock_path_ms.max, 80, "probe RTT + USB + clock RTT");
+  assert.deepEqual([diag.timings.clock_probe_ms.max, diag.timings.clock_usb_ms.max, diag.timings.clock_post_ms.max],
+    [30, 25, 25]);
+});
+
+test("NON_MONOTONE_HEALTH is logged instead of being only counted", async () => {
+  const h = delayedBridge("/none"), b = h.b;
+  const logs = [];
+  b.log = (level, message) => logs.push({ level, message });
+  b.api.request = async (path) => {
+    if (path.endsWith("/health")) throw new ApiError(409, "NON_MONOTONE_HEALTH", { serverCode: "NON_MONOTONE_HEALTH" });
+    return {};
+  };
+  await b.renewLease();
+  assert.equal(b.lease.staleHealth, 1);
+  assert.ok(logs.some((l) => l.level === "error" && /NON_MONOTONE_HEALTH/.test(l.message)));
+  assert.equal(b.lease.healthFailures, 0, "not confused with a health outage");
+});
+
+test("identical pending non-SHAKE lines are coalesced, TX status never, and a full local queue is counted", async () => {
+  const h = delayedBridge("/none"), b = h.b;
+  const logs = [];
+  b.log = (level, message) => logs.push({ level, message });
+  const line = { v: 2, t: "RADIO_RX", source: "f00000000001", gb: GB, duplicate: true,
+    frame: { v: 2, t: "RACE_ACK", s: SESSION, h: "f000000000000001", b: 1, q: 7, id: uuid(840), n: 1 } };
+  let ids = 900;
+  b.uuid = () => uuid(++ids);
+  await b.receive(line);
+  await b.receive(structuredClone(line));
+  await b.receive({ ...line, duplicate: false });
+  const status = { v: 2, t: "RADIO_TX_STATUS", id: uuid(850), result: "DRIVER_ACCEPTED" };
+  await b.receive(status);
+  await b.receive(structuredClone(status));
+  assert.equal(h.store.items.size, 4, "one coalesced RADIO_RX copy, both TX statuses kept");
+  assert.equal(b.metrics.coalesced, 1);
+  await b.drainDurable();
+  assert.equal(h.store.items.size, 0);
+  await b.receive(line);
+  assert.equal(h.store.items.size, 1, "delivered lines no longer suppress a later identical one");
+  b.queue = { ...h.store, all: () => h.store.all(), add: async () => {
+    const error = new Error("File locale pleine (448) : ligne non conservee"); error.code = "QUEUE_FULL"; throw error;
+  } };
+  await b.receive({ ...line, frame: { ...line.frame, q: 8 } });
+  assert.equal(b.metrics.queueFull, 1);
+  assert.ok(logs.some((l) => l.level === "error" && /File locale pleine/.test(l.message)));
+});
+
+test("local queue tiers keep room for RACE_ACK and TX results when ordinary events saturate it", async () => {
+  const h = delayedBridge("/none"), b = h.b;
+  b.log = () => {};
+  let ids = 2000;
+  b.uuid = () => uuid(++ids);
+  const limits = [];
+  const add = h.store.add.bind(h.store);
+  b.queue = { ...h.store, all: () => h.store.all(), remove: (id) => h.store.remove(id),
+    add: async (item, limit) => {
+      limits.push([item.body.frame?.t ?? item.body.t, limit]);
+      if (h.store.items.size >= limit) {
+        const error = new Error(`File locale pleine (${limit}) : ligne non conservee`); error.code = "QUEUE_FULL"; throw error;
+      }
+      return add(item, limit);
+    } };
+  // 70 Buddies x several v1 events: the ordinary tier saturates at 384 lines.
+  for (let q = 0; q < 400; q++) {
+    await b.receive({ v: 1, t: "RADIO_RX", source: "f00000000001", gb: GB, duplicate: false,
+      frame: { v: 1, t: "SYNC_REQUEST", s: SESSION, h: `f000000000000${String(q % 70).padStart(3, "0")}`, b: 1, q } });
+  }
+  assert.equal(h.store.items.size, 384);
+  assert.equal(b.metrics.queueFull, 16);
+  for (let i = 0; i < 70; i++) {
+    await b.receive({ v: 2, t: "RADIO_RX", source: "f00000000001", gb: GB, duplicate: false,
+      frame: { v: 2, t: "RACE_ACK", s: SESSION, h: `f000000000000${String(i).padStart(3, "0")}`, b: 1, q: 1, id: uuid(3000 + i), n: 2 } });
+  }
+  assert.equal(h.store.items.size, 448, "64 RACE_ACK kept above the ordinary tier; overflow is counted");
+  assert.equal(b.metrics.queueFull, 22);
+  assert.deepEqual([...new Set(limits.map(([, limit]) => limit))].sort(), [384, 448]);
+  assert.ok(limits.every(([type, limit]) => (type === "RACE_ACK") === (limit === 448)));
 });

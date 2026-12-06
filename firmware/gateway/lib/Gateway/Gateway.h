@@ -8,9 +8,20 @@ namespace gateway {
 constexpr size_t RadioLimit = 250;
 constexpr size_t LineLimit = 1024;
 constexpr size_t QueueSize = 8;
-constexpr size_t OutputSize = 16;
 constexpr size_t HistorySize = 32;
 constexpr size_t DeviceLimit = 70;
+// USB output byte ring (FIFO, order preserved). Telemetry (PRESENCE) is only admitted while
+// CriticalReserve bytes stay free; RX popping stops below ReceiveReserve so one received
+// packet (RADIO_RX + RX_GAP/TRANSPORT_ERROR) always fits.
+constexpr size_t OutputBytes = 32768;
+constexpr size_t CriticalReserve = 16384;
+constexpr size_t ReceiveReserve = 4 * (LineLimit + 2);
+static_assert(OutputBytes > CriticalReserve + ReceiveReserve, "Output reserves exceed ring");
+// Radio ingress ring; PRESENCE may only occupy the first TelemetryLimit slots.
+constexpr size_t OrderedSize = 64;
+constexpr size_t TelemetryLimit = 48;
+static_assert(TelemetryLimit < OrderedSize, "Telemetry must leave critical ingress slots");
+constexpr size_t FirmwareLimit = 32;
 
 using RadioSend = bool (*)(const char *, size_t);
 struct ActivationQuota {
@@ -27,6 +38,10 @@ using SaveActivationQuota = bool (*)(size_t, const ActivationQuota &);
 class Gateway {
 public:
     Gateway(uint8_t channel, const char *boot, RadioSend send, SaveActivationQuota saveQuota = nullptr);
+    ~Gateway();
+    Gateway(const Gateway &) = delete;
+    Gateway &operator=(const Gateway &) = delete;
+    bool outputReady() const { return output_ != nullptr; }
     bool restoreActivationQuota(size_t index, const ActivationQuota &quota);
     void begin(bool radioReady, const char *boot = nullptr);
     void serialByte(char byte, uint32_t now);
@@ -35,9 +50,19 @@ public:
     void receiveHighWater(uint32_t rank) { raceHigh_ = rank; }
     void tick(uint32_t now, uint32_t random);
     bool output(char bytes[LineLimit + 2], size_t &length);
-    bool canReceive() const { return outputCount_ + 4 <= OutputSize; }
+    bool canReceive() const { return output_ && OutputBytes - outputUsed_ >= ReceiveReserve; }
     void dropped(uint32_t count, const char *code = "RX_QUEUE_FULL", bool raceLoss = true);
+    // PRESENCE-only losses: counted apart, never race losses, no TRANSPORT_ERROR flood.
+    void telemetryDropped(uint32_t count) { telemetryDropped_ += count; }
+    void firmware(const char *version);
+    void health(uint32_t heapFree, uint32_t heapMin, uint32_t ingressPeak) {
+        heapFree_ = heapFree; heapMin_ = heapMin; ingressPeak_ = ingressPeak;
+    }
     const char *session() const { return session_; }
+    uint32_t raceLost() const { return raceLost_; }
+    uint32_t telemetryLost() const { return telemetryDropped_; }
+    size_t outputUsed() const { return outputUsed_; }
+    size_t outputPeak() const { return outputPeak_; }
 
 private:
     struct Job {
@@ -83,7 +108,7 @@ private:
     void error(const char *code, const char *id = nullptr);
     void ready();
     void heartbeat(uint32_t now);
-    void emit(const char *bytes, size_t length);
+    void emit(const char *bytes, size_t length, bool telemetry = false);
     void result(const char *id, const char *value);
     void remember(const char *id, const char *bytes);
     uint8_t channel_;
@@ -103,10 +128,15 @@ private:
     size_t nextEvent_ = 0;
     Device devices_[DeviceLimit];
     Activation activations_[DeviceLimit];
-    char outputs_[OutputSize][LineLimit + 2] = {};
-    uint16_t lengths_[OutputSize] = {};
+    char *output_ = nullptr; // OutputBytes, heap-allocated once: static DRAM cannot hold it.
     size_t outputHead_ = 0;
-    size_t outputCount_ = 0;
+    size_t outputUsed_ = 0;
+    size_t outputPeak_ = 0;
+    char firmware_[FirmwareLimit + 1] = {};
+    uint32_t heapFree_ = 0;
+    uint32_t heapMin_ = 0;
+    uint32_t ingressPeak_ = 0;
+    uint32_t telemetryDropped_ = 0;
     uint32_t beaconDue_ = 0;
     uint32_t heartbeatDue_ = 0;
     uint32_t raceStatusDue_ = 0;

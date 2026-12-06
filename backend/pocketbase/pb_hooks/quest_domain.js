@@ -24,10 +24,11 @@ const WORDS = {
 };
 
 class QuestError extends Error {
-  constructor(status, code) {
+  constructor(status, code, detail) {
     super(code);
     this.status = status;
     this.code = code;
+    if (detail) this.detail = detail;
   }
 }
 

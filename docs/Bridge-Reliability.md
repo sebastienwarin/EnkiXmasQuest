@@ -37,6 +37,12 @@ presence path offers up to 20 fresh signals per drain in groups of four
 concurrent requests; the command outbox requests one command at a time. These
 are bounded software policies, not throughput guarantees.
 
+The Gateway reserves queue space for critical messages and reports dropped
+presence telemetry separately from critical loss. Admin reserves local queue
+space for ordered SHAKE and other critical traffic. Identical pending non-SHAKE
+uplinks may be coalesced; transmit results are not. Handler errors and full
+queues are reported without silently terminating the serial reader.
+
 ## Ownership lease and health
 
 The bridge lease is owned by authenticated account, persistent bridge instance
@@ -53,6 +59,13 @@ proof. It refuses to rewind the cursor or if another valid Gateway epoch owns
 the session. A duel in PREPARING, READY or RUNNING blocks rearming. A different
 owner or browser instance cannot silently take ownership.
 
+Historical Gateway race losses can be baselined only outside a duel with a
+reconciled cursor, healthy compatible transport and valid clock. The baseline
+is frozen during preparation and play; new losses remain incidents. A server
+incident or unresolved gap is never cleared by baselining. Clock probes are
+single-flight, and use the pre-probe Gateway time as the monotonicity floor;
+the server still enforces the clock uncertainty and probe window.
+
 The Admin keeps the bridge connection exclusive within the browser profile.
 Late responses from an earlier connection/session/boot must not revive its
 state. Returning from a suspended tab, network reconnect, `pageshow`, or a
@@ -68,11 +81,20 @@ long timer gap triggers requalification; it does not replay game mutations.
    wait for fresh health and clock qualification. Reconcile from the server
    cursor and replay exact envelopes.
 4. During a duel, do not force a new epoch or rearm. Let the server watchdog
-   record the transport incident, or use the existing audited cancellation
-   when permitted. Wait for the prior participants' real IDLE acknowledgements
-   before preparing another attempt.
-5. A new Gateway boot changes `gb`. It requires an explicit new epoch outside
-   an active duel and cannot inherit an unacknowledged old cursor.
+   record the transport incident, or use the audited cancellation when
+   permitted. Wait for real IDLE acknowledgements before another attempt. If
+   an IDLE acknowledgement is missing, the operator can reissue only pending
+   IDLE commands with a reason and confirmation; old acknowledgements cannot
+   satisfy the new commands. An absent Buddy is not treated as acknowledged.
+5. A new Gateway boot changes `gb`. It requires a new epoch outside an active
+   duel and cannot inherit an unacknowledged old cursor. If old local SHAKE
+   envelopes block recovery, the operator can request their archival with a
+   reason and confirmation. The server must audit and authorize it before local
+   rows are moved to the browser archive; a current-epoch conflict remains
+   blocking. No gesture is reconstructed.
+6. If USB closure fails or remains pending, Admin retains the port and browser
+   lock and refuses reconnection until closure is confirmed. Retry release and
+   follow the displayed recovery instructions; do not open a second owner.
 
 The bridge lease is not a lock that guarantees browser execution. If the
 browser or Admin closes, physical commands waiting in PocketBase's outbox are

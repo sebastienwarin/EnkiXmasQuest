@@ -12,6 +12,8 @@
 #include <thread>
 #include <mutex>
 #include <atomic>
+#include <algorithm>
+#include <memory>
 
 #define CHECK(value) do { if (!(value)) { throw std::runtime_error(std::string(__func__) + ":" + std::to_string(__LINE__) + ": " #value); } } while (false)
 
@@ -211,6 +213,7 @@ void framing() {
 void usbFixtures() {
     gateway::Gateway core(1, boot, send);
     driverReady = true; sent.clear();
+    core.firmware("gw-12.3.0");
     core.begin(true);
     CHECK(drain(core) == std::vector<std::string>{vector("GATEWAY_READY", usbVectors)});
     core.tick(2000, 0);
@@ -354,11 +357,14 @@ void dedupAndDiagnostics() {
     CHECK(contains(out, "\"rx\":3") && contains(out, "\"duplicates\":1"));
     CHECK(contains(out, "\"total\":1") && contains(out, "\"b\":\"0000000000000001\""));
     core.dropped(2); drain(core);
-    for (unsigned i = 0; i < 20; ++i) { serial(core, "{\"v\":1,\"t\":\"HOST_STATUS\"}"); }
+    // ~420 bytes per HOST_STATUS reply: enough to overflow the 32 KiB ring before draining.
+    for (unsigned i = 0; i < 100; ++i) { serial(core, "{\"v\":1,\"t\":\"HOST_STATUS\"}"); }
+    CHECK(core.outputUsed() <= gateway::OutputBytes);
     drain(core);
     serial(core, "{\"v\":1,\"t\":\"HOST_STATUS\"}");
     out = drain(core);
-    CHECK(contains(out, "\"output_dropped\":24") && contains(out, "\"rx_dropped\":3"));
+    CHECK(!contains(out, "\"output_dropped\":0,") && contains(out, "\"rx_dropped\":3"));
+    CHECK(contains(out, "\"telemetry_dropped\":0"));
 }
 void frameBounds() {
     gateway::Gateway core(1, boot, send);
@@ -581,7 +587,7 @@ void orderedReception() {
     CHECK(capture.push(source, bad.data(), bad.size(), 600)); CHECK(capture.pop(packet));
     core.receive(packet.source, packet.bytes, packet.length, packet.ms, packet.rank);
     CHECK(contains(drain(core), "\"r\":4,\"reason\":\"INVALID\""));
-    for (unsigned i = 0; i < 16; ++i) CHECK(capture.push(source, shake.data(), shake.size(), 700));
+    for (unsigned i = 0; i < gateway::OrderedSize; ++i) CHECK(capture.push(source, shake.data(), shake.size(), 700));
     CHECK(!capture.push(source, shake.data(), shake.size(), 701));
     CHECK(capture.pop(packet));
     // No new reception can overtake a pending loss interval, even with a free slot.
@@ -595,16 +601,20 @@ void orderedReception() {
             CHECK(contains(drain(core), "\"reason\":\"DROPPED\""));
         } else ++valid;
     }
-    CHECK(valid == 16 && gaps == 2 && capture.high() == 22 && capture.lost() == 2);
+    const uint32_t high = 4 + gateway::OrderedSize + 2;
+    CHECK(valid == gateway::OrderedSize && gaps == 2 && capture.high() == high && capture.lost() == 2);
     serial(core, "{\"v\":2,\"t\":\"HOST_CAPS\"}"); drain(core);
     core.receiveHighWater(capture.high()); core.tick(1000, 0);
     auto status = drain(core);
-    CHECK(contains(status, "\"last_r\":22"));
+    CHECK(contains(status, ("\"last_r\":" + std::to_string(high)).c_str()));
     CHECK(contains(status, "\"lost\":3"));
     // USB saturation loses no hidden success: the next health signal reports it.
-    for (unsigned i = 0; i < gateway::OutputSize + 1; ++i) core.receiveGap(23 + i, "INVALID");
+    const unsigned burst = gateway::OutputBytes / 60;
+    for (unsigned i = 0; i < burst; ++i) core.receiveGap(high + 1 + i, "INVALID");
+    CHECK(core.raceLost() > 3 + burst);
+    const uint32_t lost = core.raceLost();
     drain(core); core.tick(2000, 0);
-    CHECK(contains(drain(core), "\"lost\":21"));
+    CHECK(contains(drain(core), ("\"lost\":" + std::to_string(lost)).c_str()));
     gateway::OrderedRx wrap;
     CHECK(wrap.push(source, shake.data(), shake.size(), UINT32_MAX));
     CHECK(wrap.pop(packet) && !packet.gap);
@@ -649,6 +659,178 @@ void concurrentReception() {
     CHECK(previous == 1400 && capture.high() == 1400 && capture.lost() == gaps);
 }
 bool save(const quest::Assignment &) { return true; }
+std::string buddyFrame(const std::string &base, unsigned buddy, uint32_t q) {
+    DynamicJsonDocument doc(1024);
+    CHECK(!deserializeJson(doc, base));
+    char hardware[17];
+    snprintf(hardware, sizeof(hardware), "00112233%08x", buddy);
+    doc["h"] = hardware; doc["q"] = q;
+    return encode(doc.as<JsonVariantConst>());
+}
+struct LoadResult {
+    unsigned sentAck = 0, ackDelivered = 0, sentShake = 0, shakeDelivered = 0, gapLines = 0;
+    unsigned sentPresence = 0, presenceDelivered = 0, txStatuses = 0, commandsDone = 0;
+    uint32_t raceLost = 0, telemetryLost = 0, high = 0, rxPeak = 0;
+    size_t outputPeak = 0;
+};
+// Main-loop model for 70 Buddies: aligned PRESENCE bursts, RACE_ACK bursts after a 70-command
+// RACE_SET sequence (Admin single flight), 14 racers shaking every 250 ms (each frame sent twice).
+LoadResult load(unsigned usbBytesPerMs) {
+    std::unique_ptr<gateway::Gateway> core(new gateway::Gateway(1, boot, send));
+    std::unique_ptr<gateway::OrderedRx> capture(new gateway::OrderedRx());
+    sync(*core);
+    serial(*core, "{\"v\":2,\"t\":\"HOST_CAPS\"}"); drain(*core);
+    const auto presence = vector("PRESENCE"), ack = vector("RACE_ACK", raceVectors);
+    const auto shake = vector("SHAKE", raceVectors), activation = vector("RACE_SET", raceVectors);
+    LoadResult result;
+    uint32_t q = 1000, previousRanked = 0, previousCritical = 0, previousTelemetry = 0, lastRank = 0;
+    unsigned command = 0;
+    bool inFlight = false;
+    uint32_t nextCommand = 0;
+    std::string pending;
+    size_t offset = 0;
+    auto arrive = [&](const std::string &frame, uint32_t now) {
+        capture->push(source, frame.data(), frame.size(), now);
+    };
+    for (uint32_t now = 1; now <= 30000; ++now) {
+        if (!inFlight && command < gateway::DeviceLimit && now >= nextCommand) {
+            DynamicJsonDocument frame(1024);
+            CHECK(!deserializeJson(frame, activation));
+            char hardware[17];
+            snprintf(hardware, sizeof(hardware), "00112233%08x", command);
+            frame["to"] = hardware; frame["id"] = uuid(5000 + command);
+            serial(*core, host(encode(frame.as<JsonVariantConst>()), 6000 + command), now);
+            inFlight = true;
+        }
+        for (unsigned buddy = 0; buddy < gateway::DeviceLimit && now < 29500; ++buddy) {
+            if (now % 5000 == buddy % 10) { arrive(buddyFrame(presence, buddy, ++q), now); ++result.sentPresence; }
+            // Two ACK bursts (ACTIVE then IDLE), 70 frames within 35 ms each.
+            if (now == 24000 + buddy / 2 || now == 28000 + buddy / 2) {
+                arrive(buddyFrame(ack, buddy, ++q), now); ++result.sentAck;
+            }
+        }
+        if (now >= 24100 && now < 28000 && now % 250 < 14) {
+            const auto frame = buddyFrame(shake, now % 250, ++q);
+            arrive(frame, now); arrive(frame, now + 1); result.sentShake += 2;
+        }
+        for (unsigned count = 0; count < 8 && core->canReceive(); ++count) {
+            gateway::OrderedRx::Packet packet;
+            if (!capture->pop(packet)) { break; }
+            if (packet.gap) { core->receiveGap(packet.rank, "DROPPED"); }
+            else { core->receive(packet.source, packet.bytes, packet.length, packet.ms, packet.rank); }
+        }
+        core->receiveHighWater(capture->high());
+        core->dropped(capture->critical() - previousCritical);
+        core->dropped(capture->lost() - previousRanked, "RX_QUEUE_FULL", false);
+        core->telemetryDropped(capture->telemetry() - previousTelemetry);
+        previousCritical = capture->critical(); previousRanked = capture->lost();
+        previousTelemetry = capture->telemetry();
+        core->tick(now, 0);
+        for (size_t budget = usbBytesPerMs; budget;) {
+            if (offset == pending.size()) {
+                char bytes[gateway::LineLimit + 2];
+                size_t length;
+                if (!core->output(bytes, length)) { break; }
+                pending.assign(bytes, length); offset = 0;
+            }
+            const size_t take = std::min(budget, pending.size() - offset);
+            offset += take; budget -= take;
+            if (offset < pending.size()) { break; }
+            DynamicJsonDocument line(2048);
+            CHECK(!deserializeJson(line, pending));
+            const char *type = line["t"];
+            if (!strcmp(type, "RX_GAP")) {
+                CHECK(line["r"].as<uint32_t>() > lastRank); lastRank = line["r"]; ++result.gapLines;
+            } else if (!strcmp(type, "RADIO_RX")) {
+                const char *frameType = line["frame"]["t"];
+                if (!strcmp(frameType, "SHAKE")) {
+                    CHECK(line["r"].as<uint32_t>() > lastRank); lastRank = line["r"]; ++result.shakeDelivered;
+                } else if (!strcmp(frameType, "RACE_ACK")) { ++result.ackDelivered; }
+                else if (!strcmp(frameType, "PRESENCE")) { ++result.presenceDelivered; }
+            } else if (!strcmp(type, "RADIO_TX_STATUS")) {
+                ++result.txStatuses;
+                if (line["attempt"] == 3) { inFlight = false; ++result.commandsDone; nextCommand = now + 120; ++command; }
+            }
+        }
+    }
+    result.raceLost = core->raceLost(); result.telemetryLost = core->telemetryLost();
+    result.high = capture->high(); result.outputPeak = core->outputPeak(); result.rxPeak = capture->peak();
+    return result;
+}
+void seventyBuddiesUnderLoad() {
+    const auto fast = load(92); // 921600 baud, 8N1.
+    std::cout << "load 921600: presence " << fast.presenceDelivered << "/" << fast.sentPresence
+              << " telemetry_lost=" << fast.telemetryLost << " race_lost=" << fast.raceLost
+              << " ack " << fast.ackDelivered << "/" << fast.sentAck << " shake " << fast.shakeDelivered
+              << "/" << fast.sentShake << " out_peak=" << fast.outputPeak << " rxq_peak=" << fast.rxPeak << "\n";
+    CHECK(fast.commandsDone == gateway::DeviceLimit && fast.txStatuses == 3 * gateway::DeviceLimit);
+    CHECK(fast.sentAck == 2 * gateway::DeviceLimit && fast.ackDelivered == fast.sentAck);
+    CHECK(fast.shakeDelivered == fast.sentShake && fast.high == fast.sentShake && fast.gapLines == 0);
+    // Aligned PRESENCE bursts over SHAKE load may shed telemetry, always counted, never a race loss.
+    CHECK(fast.sentPresence - fast.presenceDelivered == fast.telemetryLost && fast.raceLost == 0);
+    CHECK(fast.outputPeak + gateway::ReceiveReserve <= gateway::OutputBytes);
+    const auto slow = load(11); // Legacy 115200 link: overloaded on purpose.
+    // Every missing critical frame is counted as a race loss; ranks stay strictly ordered.
+    CHECK((slow.sentAck - slow.ackDelivered) + (slow.sentShake - slow.shakeDelivered) <= slow.raceLost);
+    CHECK(slow.raceLost > 0 && slow.shakeDelivered + slow.gapLines <= slow.high);
+    CHECK(slow.sentPresence - slow.presenceDelivered == slow.telemetryLost);
+    std::cout << "load 115200: race_lost=" << slow.raceLost << " telemetry_lost=" << slow.telemetryLost
+              << " out_peak=" << slow.outputPeak << " rxq_peak=" << slow.rxPeak << "\n";
+}
+void telemetrySaturation() {
+    gateway::OrderedRx capture;
+    const auto presence = vector("PRESENCE"), ack = vector("RACE_ACK", raceVectors);
+    const auto shake = vector("SHAKE", raceVectors);
+    for (unsigned i = 0; i < gateway::TelemetryLimit; ++i) {
+        const auto frame = buddyFrame(presence, i, i + 1);
+        CHECK(capture.push(source, frame.data(), frame.size(), 1));
+    }
+    const auto extra = buddyFrame(presence, 99, 99);
+    CHECK(!capture.push(source, extra.data(), extra.size(), 1));
+    CHECK(capture.telemetry() == 1 && capture.critical() == 0 && capture.lost() == 0);
+    // Critical frames keep the slots that telemetry may not take.
+    for (size_t i = gateway::TelemetryLimit; i < gateway::OrderedSize; ++i) {
+        const auto frame = buddyFrame(ack, unsigned(i), unsigned(i + 1));
+        CHECK(capture.push(source, frame.data(), frame.size(), 1));
+    }
+    CHECK(!capture.push(source, ack.data(), ack.size(), 1) && capture.critical() == 1);
+    CHECK(!capture.push(source, shake.data(), shake.size(), 1) && capture.lost() == 1);
+    // Gateway side: telemetry loss is never a race loss nor a TRANSPORT_ERROR; critical loss is both.
+    gateway::Gateway core(1, boot, send);
+    sync(core);
+    serial(core, "{\"v\":2,\"t\":\"HOST_CAPS\"}"); drain(core);
+    core.telemetryDropped(capture.telemetry());
+    CHECK(core.raceLost() == 0 && drain(core).empty());
+    core.dropped(capture.critical());
+    CHECK(core.raceLost() == 1 && contains(drain(core), "RX_QUEUE_FULL"));
+    core.tick(2000, 0);
+    CHECK(contains(drain(core), "\"telemetry_dropped\":1"));
+}
+void criticalReserve() {
+    gateway::Gateway core(1, boot, send);
+    sync(core);
+    serial(core, "{\"v\":2,\"t\":\"HOST_CAPS\"}"); drain(core);
+    const auto presence = vector("PRESENCE"), ack = vector("RACE_ACK", raceVectors);
+    unsigned admitted = 0;
+    for (unsigned i = 0; i < 400; ++i) {
+        const auto frame = buddyFrame(presence, i % 70, i + 1);
+        core.receive(source, frame.data(), frame.size(), 1);
+        if (core.telemetryLost() == 0) { ++admitted; }
+    }
+    CHECK(core.telemetryLost() > 0 && core.raceLost() == 0);
+    CHECK(gateway::OutputBytes - core.outputUsed() >= gateway::CriticalReserve);
+    // Without any USB drain, the reserve minus the RX guard still carries a 36-ACK burst
+    // (the full 70-ACK burst is covered with a draining link by seventyBuddiesUnderLoad).
+    for (unsigned i = 0; i < 36; ++i) {
+        const auto frame = buddyFrame(ack, i, 1000 + i);
+        core.receive(source, frame.data(), frame.size(), 2);
+    }
+    CHECK(core.raceLost() == 0);
+    const auto out = drain(core);
+    unsigned acks = 0;
+    for (const auto &line : out) { if (line.find("\"RACE_ACK\"") != std::string::npos) { ++acks; } }
+    CHECK(acks == 36 && admitted > 0);
+}
 void twoBuddies() {
     gateway::Gateway core(1, boot, send);
     sync(core);
@@ -775,7 +957,8 @@ int main(int argc, char **argv) {
         for (auto test : {framing, usbFixtures, discovery, fixtures, invalidRadio, retryAndIds,
                           overflowAndFailure, dedupAndDiagnostics, frameBounds, pagination, rollover, twoBuddies, fourMembers,
                           celebrationRoute, finalRoutes, manualReboot, sessionLifecycle, raceActivation, raceQuotaAcrossReboot,
-                          orderedReception, concurrentReception}) {
+                          orderedReception, concurrentReception, telemetrySaturation, criticalReserve,
+                          seventyBuddiesUnderLoad}) {
             test(); ++passed;
         }
         std::cout << passed << " Gateway host tests PASS\n";

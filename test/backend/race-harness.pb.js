@@ -8,7 +8,9 @@ routerAdd("POST", "/test/race", (e) => {
     switch (body.op) {
       case "epoch": return e.json(200, race.establishEpoch($app, body.connection));
       case "probe": return e.json(200, race.beginProbe($app, body.connection));
-      case "clock": race.acceptClock($app, body.connection, body.reply); return e.json(200, {});
+      // `received` pins the server receipt instant so a clock window can be reproduced exactly.
+      case "clock": return e.json(200, race.acceptClock($app, body.connection, body.reply,
+        Number.isInteger(body.received) ? body.received : Date.now()));
       case "health": race.recordHealth($app, body.connection, body.status); return e.json(200, {});
       case "ack": return e.json(200, race.acknowledgeActivation($app, body.frame));
       case "events": return e.json(200, race.processOrdered($app, body.connection, body.lines));

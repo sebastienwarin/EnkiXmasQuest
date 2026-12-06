@@ -5,6 +5,7 @@
 #include <esp_wifi.h>
 #include <esp_system.h>
 #include <atomic>
+#include <new>
 #include "Gateway.h"
 #include "OrderedRx.h"
 
@@ -12,12 +13,18 @@
 #define QUEST_RADIO_CHANNEL 1
 #endif
 static_assert(QUEST_RADIO_CHANNEL >= 1 && QUEST_RADIO_CHANNEL <= 11, "Invalid radio channel");
+#ifndef QUEST_GATEWAY_BAUD
+#define QUEST_GATEWAY_BAUD 921600
+#endif
+#ifndef QUEST_GATEWAY_FW
+#define QUEST_GATEWAY_FW "gw-12.3.0"
+#endif
 
 namespace {
 constexpr uint8_t Broadcast[6] = {255, 255, 255, 255, 255, 255};
-gateway::OrderedRx incoming;
+// Heap-allocated in setup() before WiFi: ~17 KiB does not fit static DRAM alongside the output ring.
+gateway::OrderedRx *incoming = nullptr;
 portMUX_TYPE receiveMux = portMUX_INITIALIZER_UNLOCKED;
-std::atomic<uint32_t> dropped{0};
 std::atomic<uint32_t> invalid{0};
 
 bool send(const char *bytes, size_t length) {
@@ -41,8 +48,7 @@ gateway::Gateway bridge(QUEST_RADIO_CHANNEL, "0000000000000000", send, saveQuota
 void receive(const uint8_t *source, const uint8_t *bytes, int length) {
     if (!source || !bytes || length <= 0 || length > int(gateway::RadioLimit)) { ++invalid; return; }
     portENTER_CRITICAL(&receiveMux);
-    const bool retained = incoming.push(source, reinterpret_cast<const char *>(bytes), length, millis());
-    if (!retained) { ++dropped; }
+    incoming->push(source, reinterpret_cast<const char *>(bytes), length, millis());
     portEXIT_CRITICAL(&receiveMux);
 }
 
@@ -61,7 +67,11 @@ bool beginRadio() {
 }
 
 void setup() {
-    Serial.begin(115200);
+    // Buffers must be sized before begin(); RX absorbs host bursts, TX smooths the output ring.
+    Serial.setRxBufferSize(4096);
+    Serial.setTxBufferSize(4096);
+    Serial.begin(QUEST_GATEWAY_BAUD);
+    bridge.firmware(QUEST_GATEWAY_FW);
     quotaStorageReady = quotaStorage.begin("quest-race", false);
     if (quotaStorageReady) {
         for (size_t index = 0; index < gateway::DeviceLimit; ++index) {
@@ -80,48 +90,66 @@ void setup() {
     char boot[17];
     snprintf(boot, sizeof(boot), "%08lx%08lx",
              static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()));
-    bridge.begin(beginRadio(), boot);
+    incoming = new (std::nothrow) gateway::OrderedRx();
+    // Without ingress or output storage the radio stays off: GATEWAY_READY reports radio_ready=false.
+    bridge.begin(incoming && bridge.outputReady() && beginRadio(), boot);
 }
-void loop() {
-    for (unsigned count = 0; count < 256 && Serial.available(); ++count) {
-        bridge.serialByte(static_cast<char>(Serial.read()), millis());
-    }
+static uint32_t pumpIngress() {
+    uint32_t peak = 0;
     gateway::OrderedRx::Packet packet;
-    for (unsigned count = 0; count < 4 && bridge.canReceive(); ++count) {
+    for (unsigned count = 0; count < 8 && bridge.canReceive(); ++count) {
         portENTER_CRITICAL(&receiveMux);
-        const bool retained = incoming.pop(packet);
+        const bool retained = incoming->pop(packet);
         portEXIT_CRITICAL(&receiveMux);
         if (!retained) { break; }
         if (packet.gap) { bridge.receiveGap(packet.rank, packet.invalid ? "INVALID" : "DROPPED"); }
         else { bridge.receive(packet.source, packet.bytes, packet.length, packet.ms, packet.rank); }
     }
     portENTER_CRITICAL(&receiveMux);
-    incoming.observeTime(millis());
-    const uint32_t high = incoming.high();
-    const uint32_t classifiedLost = incoming.lost();
-    const uint32_t droppedCount = dropped.exchange(0);
-    const bool exhausted = incoming.fault();
+    incoming->observeTime(millis());
+    const uint32_t high = incoming->high();
+    const uint32_t rankedLost = incoming->lost();
+    const uint32_t criticalLost = incoming->critical();
+    const uint32_t telemetryLost = incoming->telemetry();
+    peak = incoming->peak();
+    const bool exhausted = incoming->fault();
     portEXIT_CRITICAL(&receiveMux);
     bridge.receiveHighWater(high);
     static bool exhaustionReported = false;
     if (exhausted && !exhaustionReported) {
         exhaustionReported = true; bridge.dropped(1, "RX_EPOCH_EXHAUSTED");
     }
-    static uint32_t previousLost = 0;
-    const uint32_t classifiedDelta = classifiedLost - previousLost;
-    previousLost = classifiedLost;
-    bridge.dropped(droppedCount - classifiedDelta);
-    bridge.dropped(classifiedDelta, "RX_QUEUE_FULL", false);
+    static uint32_t previousRanked = 0, previousCritical = 0, previousTelemetry = 0;
+    // Unranked critical frames are race losses now; ranked ones count when their RX_GAP is emitted.
+    bridge.dropped(criticalLost - previousCritical);
+    bridge.dropped(rankedLost - previousRanked, "RX_QUEUE_FULL", false);
+    bridge.telemetryDropped(telemetryLost - previousTelemetry);
+    previousCritical = criticalLost; previousRanked = rankedLost; previousTelemetry = telemetryLost;
     bridge.dropped(invalid.exchange(0), "INVALID_RADIO");
+    return peak;
+}
+void loop() {
+    for (unsigned count = 0; count < 2048 && Serial.available(); ++count) {
+        bridge.serialByte(static_cast<char>(Serial.read()), millis());
+    }
+    const uint32_t peak = incoming ? pumpIngress() : 0;
+    bridge.health(ESP.getFreeHeap(), ESP.getMinFreeHeap(), peak);
     bridge.tick(millis(), esp_random());
     static char output[gateway::LineLimit + 2];
     static size_t length = 0;
     static size_t offset = 0;
-    if (offset == length && bridge.output(output, length)) { offset = 0; }
-    const size_t available = static_cast<size_t>(Serial.availableForWrite());
-    if (offset < length && available) {
+    // Never block: only write what the UART TX buffer accepts, several lines per loop if possible.
+    for (unsigned lines = 0; lines < 16; ++lines) {
+        if (offset == length) {
+            if (!bridge.output(output, length)) { break; }
+            offset = 0;
+        }
+        const size_t available = static_cast<size_t>(Serial.availableForWrite());
+        if (!available) { break; }
         const size_t remaining = length - offset;
-        offset += Serial.write(reinterpret_cast<const uint8_t *>(output + offset),
-                               remaining < available ? remaining : available);
+        const size_t written = Serial.write(reinterpret_cast<const uint8_t *>(output + offset),
+                                            remaining < available ? remaining : available);
+        offset += written;
+        if (offset < length || !written) { break; }
     }
 }

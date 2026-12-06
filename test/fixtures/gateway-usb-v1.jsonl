@@ -5,7 +5,7 @@
 {"v":1,"t":"RADIO_TX_RESULT","id":"00000000-0000-4000-8000-000000000011","result":"QUEUED"}
 {"v":1,"t":"RADIO_TX_STATUS","id":"00000000-0000-4000-8000-000000000011","attempt":1,"result":"DRIVER_ACCEPTED"}
 {"v":1,"t":"RADIO_RX","source":"112233445566","duplicate":false,"frame":{"v":1,"t":"HELLO","s":"00000000-0000-4000-8000-000000000001","h":"0011223344556677","b":"8899aabbccddeeff","q":1,"fw":"1.0.0"}}
-{"v":1,"t":"HEARTBEAT","b":"8899aabbccddeeff","s":null,"uptime_ms":2000,"rx":0,"tx":0,"duplicates":0,"errors":0,"rx_dropped":0,"tx_dropped":0,"output_dropped":0}
+{"v":1,"t":"HEARTBEAT","b":"8899aabbccddeeff","s":null,"uptime_ms":2000,"rx":0,"tx":0,"duplicates":0,"errors":0,"rx_dropped":0,"tx_dropped":0,"output_dropped":0,"telemetry_dropped":0,"fw":"gw-12.3.0","heap_free":0,"heap_min":0,"out_peak":91,"rxq_peak":0}
 {"v":1,"t":"DEVICE_STATUS","h":"0011223344556677","b":"8899aabbccddeeff","rx":1,"duplicates":0,"last_seen_ms":100}
 {"v":1,"t":"DEVICES_END","offset":0,"next":1,"total":1}
 {"v":1,"t":"TRANSPORT_ERROR","code":"INVALID_JSON","id":null}

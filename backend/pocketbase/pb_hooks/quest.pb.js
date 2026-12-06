@@ -55,6 +55,8 @@ routerAdd("POST", "/api/quest/race/bridge/cursor",
   (e) => require(`${__hooks}/quest_race.js`).bridgeControl(e, "cursor"), $apis.requireAuth());
 routerAdd("POST", "/api/quest/race/bridge/gap",
   (e) => require(`${__hooks}/quest_race.js`).bridgeControl(e, "gap"), $apis.requireAuth());
+routerAdd("POST", "/api/quest/race/bridge/retire",
+  (e) => require(`${__hooks}/quest_race.js`).bridgeControl(e, "retire"), $apis.requireAuth());
 routerAdd("POST", "/api/quest/race/clock/tick", (e) => {
   const base = require(`${__hooks}/quest_routes.js`).internal;
   return base.run(e, () => {

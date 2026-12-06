@@ -18,7 +18,7 @@ function questError(status, code) {
 
 function sendError(e, error) {
   if (error instanceof quest.QuestError) {
-    return e.json(error.status, { error: error.code });
+    return e.json(error.status, error.detail ? { error: error.code, detail: error.detail } : { error: error.code });
   }
   console.error("Unhandled quest route error:", error);
   throw error;
