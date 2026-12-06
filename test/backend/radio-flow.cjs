@@ -27,7 +27,7 @@ class MemoryQueue {
 
 async function simulate(base, credentials, count, executable, race = false, finale = false) {
   const { Bridge } = await import("../../web/admin/bridge.mjs");
-  const { ApiError } = await import("../../web/admin/api.mjs");
+  const { ApiError, PocketBase } = await import("../../web/admin/api.mjs");
   const { validateIncoming, encode } = await import("../../web/admin/protocol.mjs");
   const child = spawn(executable, [], { stdio: ["pipe", "pipe", "inherit"] });
   let waiting;
@@ -48,13 +48,14 @@ async function simulate(base, credentials, count, executable, race = false, fina
   });
   let clock = 0, backendDownUntil = 0, state, sample, peakWaiting = 0;
   const queue = new MemoryQueue(), errors = [];
-  const bridge = new Bridge({
-    url: base, tokens: new Map([["quest_bridge", credentials.bridge]]),
-    request: async (path, options) => {
-      if (clock < backendDownUntil) throw new ApiError(0, "Injected PocketBase outage");
-      return request(base, path, { token: credentials.bridge, body: options?.body });
-    },
-  }, queue, { now: () => clock, random: () => .5, uuid: randomUUID,
+  const api = new PocketBase(base);
+  api.tokens.set("quest_bridge", credentials.bridge);
+  const apiRequest = api.request.bind(api);
+  api.request = async (path, options) => {
+    if (clock < backendDownUntil) throw new ApiError(0, "Injected PocketBase outage");
+    return apiRequest(path, options);
+  };
+  const bridge = new Bridge(api, queue, { now: () => clock, random: () => .5, uuid: randomUUID,
     locks: { request: async (name, options, action) => action({ name }) },
     log: (level, message) => { if (level === "error") errors.push(message); } });
   const deliver = async (result) => {
@@ -354,9 +355,13 @@ async function simulate(base, credentials, count, executable, race = false, fina
       const activeRows = await outbox();
       assert.ok(activeRows.every((row) => row.business_status === "acknowledged"));
       await mutation("start", { duel_id: duel.id });
+      const acceptedBefore = bridge.clock.accepted;
       bridge.nextRace = 0;
       await step();
-      await waitFor(() => bridge.raceProbe === null, "fresh clock before injected gestures");
+      await waitFor(() => bridge.clock.accepted > acceptedBefore && !bridge.clock.inFlight,
+        "fresh clock accepted before injected gestures");
+      // The accelerated Gateway clock must not be ahead of the server at the callback instant.
+      await delay(150);
       // Radio injection exists only in this native harness; Buddy firmware stays unchanged.
       const envelopes = [];
       const originalReceive = bridge.receive.bind(bridge);
@@ -385,10 +390,11 @@ async function simulate(base, credentials, count, executable, race = false, fina
       assert.ok(envelopes.every((e) => e.ms === envelopes[0].ms), "callback instant survives USB delay");
       assert.equal(sample.unique_total, commandCount, "SHAKE creates no command or EVENT_ACK");
       const running = (await snapshot()).race.duel;
-      assert.deepEqual(running.lanes.map((lane) => lane.progress), [1, 1], "one progression per team, no duplicate progression");
       const receipts = (await request(base,
         `/api/collections/quest_race_receipts/records?perPage=100&filter=${encodeURIComponent(`session_uuid='${session.session_id}'`)}`,
         { token: credentials.superuser })).items.sort((a, b) => a.r - b.r);
+      assert.deepEqual(running.lanes.map((lane) => lane.progress), [1, 1],
+        `one progression per team, no duplicate progression: ${receipts.map((r) => JSON.parse(r.result_json).disposition).join(", ")}`);
       assert.equal(receipts.length, shakes.length + 2);
       assert.deepEqual(receipts.map((r) => r.r), envelopes.map((e) => e.r));
       assert.deepEqual(receipts.map((r) => JSON.parse(r.envelope_json)), envelopes,
@@ -444,7 +450,7 @@ async function simulate(base, credentials, count, executable, race = false, fina
       await new Promise((resolve) => setTimeout(resolve, 10100));
       await waitFor((s) => s.race.private.ingress?.gb === bridge.ready?.b &&
         s.race.private.ingress?.lost === 0 && s.race.private.ingress?.calibration &&
-        Date.now() - s.race.private.ingress.calibration.at < 1000, "new Gateway epoch qualification");
+        Date.now() - s.race.private.ingress.calibration.at < 1000, "new Gateway epoch qualification", 1000);
       assert.equal((await outbox()).length, expected * 2, "Gateway reboot preserves command identities");
       const nextDuel = await mutation("prepare", { fixture_id: current.race.calendar[1].fixture_id });
       duel = (await snapshot()).race.private.duels.find((d) => d.id === nextDuel.duel_id);
@@ -452,6 +458,10 @@ async function simulate(base, credentials, count, executable, race = false, fina
       await rpc({ power_on: rebootIndex });
       await waitFor((s) => s.race.private.duels.find((d) => d.id === duel.id).state === "FINISHED", "Buddy reboot invalidates PREPARING");
       assert.equal((await snapshot()).race.private.duels.find((d) => d.id === duel.id).reason, "PARTICIPANT_REBOOT");
+      await waitFor(() => state.buddies[rebootIndex].registered, "rebooted Buddy registration");
+      if (!(await snapshot()).race.private.duels.find((d) => d.id === duel.id).idle.every((p) => p.acknowledged)) {
+        await mutation("reissue_idle", { reason: "Reconcile rebooted Buddy", confirmed: true });
+      }
       await waitFor((s) => s.race.private.duels.find((d) => d.id === duel.id).idle.every((p) => p.acknowledged), "reboot IDLE reconciliation");
       const phase = (await snapshot()).phase_rev;
       const ending = await admin("/api/quest/admin/transition", { session_id: session.session_id, action: "archive_session",

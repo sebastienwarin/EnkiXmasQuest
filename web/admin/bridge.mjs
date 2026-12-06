@@ -1,5 +1,17 @@
 import { ApiError, leaseLost, retryDelay, serverCode } from "./api.mjs";
 import { OrderedLane } from "./ordered.mjs";
+import { QUEUE_LIMIT } from "./queue.mjs";
+
+// Local durable slots kept for ordered SHAKE lines only.
+const SHAKE_RESERVE = 64;
+// Further slots kept for race-critical lines (RACE_ACK, TX results/status) over other durable events.
+const RACE_RESERVE = 64;
+export function queueLimit(message) {
+  if (message.t !== "RADIO_RX" || message.frame.t === "RACE_ACK") return QUEUE_LIMIT - SHAKE_RESERVE;
+  return QUEUE_LIMIT - SHAKE_RESERVE - RACE_RESERVE;
+}
+// Quick, jittered re-probes after an unqualified clock reply before returning to the 2 s cadence.
+const CLOCK_QUICK_RETRIES = 3;
 
 // Codes for which only an operator (or the end of a duel) can unblock ownership.
 const LEASE_BLOCKING = ["BRIDGE_LEASE_CONFLICT", "EPOCH_REUSE_FORBIDDEN", "CURSOR_CONFLICT",
@@ -21,7 +33,11 @@ export class Bridge {
     this.history = [];
     this.presence = new Map();
     this.metrics = { offers: 0, transmissions: 0, radioAttempts: 0, driverErrors: 0,
-      timeouts: 0, peakLocal: 0 };
+      timeouts: 0, peakLocal: 0, coalesced: 0, queueFull: 0 };
+    this.durableKeys = new Map();
+    this.clock = { probes: 0, replies: 0, accepted: 0, unqualified: 0, failed: 0, retries: 0,
+      consecutive: 0, inFlight: false, lastRejection: null, lastWindowMs: null, sentAt: null,
+      probeStartedAt: null, lastAcceptedWindowMs: null, lastPathMs: null, budgetMs: null };
     this.replay = true;
     this.nextSnapshot = 0;
     this.nextOutbox = 0;
@@ -320,16 +336,11 @@ export class Bridge {
         break;
       case "CLOCK_REPLY":
         if (this.raceConnection && message.gb === this.raceConnection.gb && message.id === this.raceProbe) {
-          const connection = this.raceConnection, generation = this.generation;
           this.raceProbe = null;
-          try {
-            await this.request("race", "/api/quest/race/bridge/clock", { role: "quest_bridge",
-              body: { ...connection, reply: message }, timeoutMs: HEALTH_TIMEOUT_MS });
-          } catch (error) {
-            if (!this.raceCurrent(connection, generation)) break;
-            if (leaseLost(error)) this.leaseLost(serverCode(error), "sonde horloge");
-            else this.log("error", `Sonde non qualifiee : ${error.message}`);
-          }
+          this.clock.replies++;
+          if (this.clock.sentAt != null) this.observe("clock_usb_ms", Math.max(0, now - this.clock.sentAt));
+          // Never await HTTP in the serial read loop: following lines would wait behind it.
+          this.clockPending = this.postClock(this.raceConnection, this.generation, message);
         }
         break;
       case "RADIO_RX":
@@ -352,10 +363,29 @@ export class Bridge {
           else this.presenceMetrics.ignored++;
           break;
         }
+        // TX results/status are never coalesced: driver_accepted is only sticky once processed.
+        const durableKey = message.t === "RADIO_RX" ? JSON.stringify(message) : null;
+        if (durableKey && this.durableKeys.has(durableKey)) {
+          // Identical line still waiting locally: the pending copy requests the same idempotent outcome.
+          this.metrics.coalesced++;
+          break;
+        }
         this.lastCreated = Math.max(now, (this.lastCreated || 0) + 0.01);
-        await this.queue.add({ id: this.uuid(), target: this.api.url,
-          path: message.t === "RADIO_RX" ? "/api/quest/ingest/event" : "/api/quest/bridge/transport",
-          body: message, created: this.lastCreated, attempts: 0, next: 0, blocked: false });
+        const id = this.uuid();
+        try {
+          await this.queue.add({ id, ...(durableKey ? { key: durableKey } : {}), target: this.api.url,
+            path: message.t === "RADIO_RX" ? "/api/quest/ingest/event" : "/api/quest/bridge/transport",
+            body: message, created: this.lastCreated, attempts: 0, next: 0, blocked: false },
+          queueLimit(message));
+        } catch (error) {
+          if (error?.code !== "QUEUE_FULL") throw error;
+          // Buddies retransmit unacknowledged events and the outbox re-offers unconfirmed
+          // commands, so this loss is recoverable; it is counted, never silent.
+          this.metrics.queueFull++;
+          this.failure("queue_full", `${error.message} (${message.t === "RADIO_RX" ? message.frame.t : message.t})`);
+          break;
+        }
+        if (durableKey) this.durableKeys.set(durableKey, id);
         if (message.t !== "RADIO_RX") this.transportResult(message);
         break;
       case "TRANSPORT_ERROR":
@@ -439,6 +469,9 @@ export class Bridge {
 
   async drainDurable() {
     const items = (await this.queue.all()).sort((a, b) => a.created - b.created);
+    // Rebuild from durable state so rows removed elsewhere never keep suppressing new lines.
+    this.durableKeys = new Map(items.filter((item) => item.key && item.target === this.api.url)
+      .map((item) => [item.key, item.id]));
     this.state.pending = items.length;
     this.state.rejected = items.filter((item) => item.blocked).length;
     this.state.foreign = items.filter((item) => item.target !== this.api.url).length;
@@ -458,6 +491,7 @@ export class Bridge {
         this.state.backendAt = this.now();
         this.state.latency = this.now() - at;
         await this.queue.remove(item.id);
+        if (item.key && this.durableKeys.get(item.key) === item.id) this.durableKeys.delete(item.key);
         this.recovered("durable", "Persistance evenements/transport");
         if (item.body.t === "RADIO_RX") {
           if (generation === this.generation && item.body.frame.t === "HELLO" && result.accepted === true) {
@@ -526,6 +560,8 @@ export class Bridge {
       if (this.raceConnection || this.lease.state !== "idle") this.resetLease();
       return;
     }
+    // Identify a retired epoch first: its own durable conflict must not hide the audited archive.
+    if (!this.raceConnection && gb) await this.ordered.detectStale(sessionId, gb);
     await this.ordered.assertHealthy();
     if (!current()) return;
     if (!this.caps) {
@@ -559,6 +595,52 @@ export class Bridge {
   }
 
   // Health/probe lane: independent from controlTick and from the SHAKE Web Lock, one request at a time.
+  // Windows are recorded on success and refusal alike so the 100 ms budget is judged on real data:
+  // server window = probe.t0 -> /clock receipt; path = before POST /probe -> /clock response.
+  observeClock(serverWindow, budget, postedAt) {
+    const now = this.now();
+    this.observe("clock_post_ms", Math.max(0, now - postedAt));
+    if (this.clock.probeStartedAt != null) {
+      this.clock.lastPathMs = Math.max(0, now - this.clock.probeStartedAt);
+      this.observe("clock_path_ms", this.clock.lastPathMs);
+    }
+    this.clock.lastWindowMs = Number.isFinite(serverWindow) ? serverWindow : null;
+    if (this.clock.lastWindowMs != null) this.observe("clock_server_window_ms", this.clock.lastWindowMs);
+    if (Number.isFinite(budget)) this.clock.budgetMs = budget;
+  }
+
+  async postClock(connection, generation, reply) {
+    this.clock.inFlight = true;
+    const postedAt = this.now();
+    try {
+      const result = await this.request("race", "/api/quest/race/bridge/clock", { role: "quest_bridge",
+        body: { ...connection, reply }, timeoutMs: HEALTH_TIMEOUT_MS });
+      this.observeClock(result?.window_ms, result?.budget_ms, postedAt);
+      this.clock.lastAcceptedWindowMs = this.clock.lastWindowMs;
+      this.clock.accepted++;
+      this.clock.consecutive = 0;
+      this.recovered("clock", "Sonde horloge qualifiee");
+    } catch (error) {
+      if (!this.raceCurrent(connection, generation)) return;
+      if (leaseLost(error)) return this.leaseLost(serverCode(error), "sonde horloge");
+      const detail = error.details?.serverDetail || null;
+      if (serverCode(error) === "CLOCK_UNQUALIFIED") this.clock.unqualified++;
+      else this.clock.failed++;
+      this.clock.lastRejection = detail;
+      this.observeClock(detail?.window_ms, detail?.budget_ms, postedAt);
+      this.clock.consecutive++;
+      // Bounded, jittered quick re-probe; the 100 ms server budget itself is unchanged.
+      if (this.clock.consecutive <= CLOCK_QUICK_RETRIES) {
+        this.clock.retries++;
+        this.nextRace = Math.min(this.nextRace, this.now() + 200 + Math.floor(this.random() * 300));
+      }
+      this.failure("clock", `Sonde horloge non qualifiee : ${error.message}`);
+    } finally {
+      this.clock.inFlight = false;
+      this.changed();
+    }
+  }
+
   async renewLease() {
     if (this.renewing) return;
     const connection = this.raceConnection, status = this.raceStatus, generation = this.generation;
@@ -578,17 +660,24 @@ export class Bridge {
         body: { ...connection, status: status.body }, timeoutMs: HEALTH_TIMEOUT_MS });
       if (!current()) return;
       this.lease.renewedAt = this.now();
+      this.recovered("health_non_monotone", "Statut RX monotone");
       if (this.lease.healthFailures) {
         this.log("info", `Sante transport retablie apres ${this.lease.healthFailures} echec(s)`);
         this.lease.healthFailures = 0;
         this.lease.healthError = null;
       }
-      if (this.now() >= this.nextRace) {
+      // Single flight: a new probe would supersede the one whose reply is being posted.
+      if (this.now() >= this.nextRace && !this.clock.inFlight) {
         this.nextRace = this.now() + 2000;
+        const probeStartedAt = this.now();
         const probe = await this.request("health", "/api/quest/race/bridge/probe", { role: "quest_bridge",
           body: connection, timeoutMs: HEALTH_TIMEOUT_MS });
         if (!current()) return;
         this.raceProbe = probe.id;
+        this.clock.probes++;
+        this.clock.probeStartedAt = probeStartedAt;
+        this.clock.sentAt = this.now();
+        this.observe("clock_probe_ms", Math.max(0, this.clock.sentAt - probeStartedAt));
         await this.transport.send({ v: 2, t: "HOST_CLOCK", id: probe.id });
       }
     } catch (error) {
@@ -596,8 +685,10 @@ export class Bridge {
       const code = serverCode(error);
       if (leaseLost(error)) this.leaseLost(code, "sante");
       // An older status overtaken by a newer accepted one: the next status requalifies.
-      else if (code === "NON_MONOTONE_HEALTH") this.lease.staleHealth++;
-      else {
+      else if (code === "NON_MONOTONE_HEALTH") {
+        this.lease.staleHealth++;
+        this.failure("health_non_monotone", `Statut RX refuse (NON_MONOTONE_HEALTH, ${this.lease.staleHealth} cumul) : compteurs Gateway inferieurs a ceux deja acquis`);
+      } else {
         if (!this.lease.healthFailures) this.log("error", `Sante transport non renouvelee : ${error.message}`);
         this.lease.healthFailures++;
         this.lease.healthError = code || error.details?.kind || "error";
@@ -791,6 +882,8 @@ export class Bridge {
         renewing: !!this.renewing,
         shake_lock_blocked: !!this.ordered.ownerBlocked,
         requalification: { ...this.requalification },
+        clock: { ...this.clock, sent_age_ms: this.clock.sentAt == null ? null :
+          Math.max(0, this.now() - this.clock.sentAt), pending_probe: !!this.raceProbe },
       },
       failures: { ...this.failureTotals, active: Object.fromEntries(Object.entries(this.failures)
         .map(([key, entry]) => [key, { count: entry.count, suppressed: entry.suppressed, message: entry.message,

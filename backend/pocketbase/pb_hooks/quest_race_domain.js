@@ -1,5 +1,5 @@
 const quest = require("./quest_domain.js");
-const fail = (status, code) => { throw new quest.QuestError(status, code); };
+const fail = (status, code, detail) => { throw new quest.QuestError(status, code, detail); };
 const hex = (value) => typeof value === "string" && /^[0-9a-f]{16}$/.test(value);
 const uint = (value, max) => Number.isInteger(value) && value >= 0 && value <= max;
 const copy = (value) => JSON.parse(JSON.stringify(value));

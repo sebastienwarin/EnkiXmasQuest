@@ -46,7 +46,8 @@ BLE and NVS adapters. There is no ESP-IDF port or ENKI eSDK integration.
   frames; do not treat them as success. V1 radio is not authenticated or
   encrypted.
 
-Gateway USB uses compact JSON Lines at 115200 baud, 8N1, LF terminated. USB
+Gateway USB uses compact JSON Lines at 921600 baud, 8N1, LF terminated. Admin
+also offers 115200 baud for older Gateway firmware; both ends must match. USB
 messages use a 1024-byte line limit. `HOST_SYNC` is required before Gateway
 beacons. A Gateway reboot changes its boot identity and clears in-memory
 queues/caches; the host must synchronize and reconcile durable state.

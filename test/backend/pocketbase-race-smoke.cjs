@@ -91,6 +91,12 @@ async function main(binary) {
       token: admin, status: 201, body: { channel: 6 }, headers: { "Idempotency-Key": randomUUID() },
     });
     const session = create.session_id;
+    // Without an ingress row nor an opened championship there is no durable audit target,
+    // so an epoch archive is refused (the client keeps its rows) and race_json is never created.
+    const unauditable = await request(url, "/api/quest/race/bridge/retire", { token: bridge, status: 409,
+      body: { session_id: session, gb: "4444444444444444", instance_id: randomUUID(),
+        archive: { rows: 1, first_r: 1, last_r: 1, reason: "Archive sans cible d'audit" } } });
+    assert.equal(unauditable.error, "ARCHIVE_UNAUDITABLE");
     for (let i = 1; i <= 15; i++) {
       await ingest({ v: 1, t: "HELLO", s: session, h: i.toString(16).padStart(16, "0"),
         b: "1111111111111111", q: 1, fw: "race-smoke" });
@@ -424,20 +430,53 @@ async function main(binary) {
     })).token;
     await control("epoch", { last_r: 0, caps }, 409, competing);
     await control("epoch", { last_r: 0, caps: { ...caps, ordered_rx: true } }, 409);
+    // A reply sampled at 1000 ms is overtaken on the server by a health observed at 1001 ms.
+    const clockReply = (id, ms, gb = connection.gb) => ({ reply: { v: 2, t: "CLOCK_REPLY", id, gb, ms } });
+    const overtaken = await call("probe", { connection });
+    await control("health", { status: { v: 2, t: "RACE_RX_STATUS", gb: connection.gb, last_r: 0, ms: 1001, lost: 0 } });
+    const overtakenClock = await call("clock", { connection, ...clockReply(overtaken.id, 1000),
+      received: overtaken.t0 + 50 });
+    assert.deepEqual(overtakenClock, { window_ms: 50, budget_ms: 100 });
+    // Same race through the authenticated route, with the real receipt instant.
+    const routed = await control("probe");
+    await control("health", { status: { v: 2, t: "RACE_RX_STATUS", gb: connection.gb, last_r: 0, ms: 1003, lost: 0 } });
+    const routedClock = await control("clock", clockReply(routed.id, 1002));
+    assert.ok(routedClock.window_ms >= 0 && routedClock.window_ms <= 100, JSON.stringify(routedClock));
+    // A time acquired before the probe still proves a genuine Gateway clock reversal.
+    const reversedProbe = await control("probe");
+    const reversedClock = await control("clock", clockReply(reversedProbe.id, 1002), 503);
+    assert.equal(reversedClock.error, "CLOCK_UNQUALIFIED");
+    assert.equal(reversedClock.detail.code, "GATEWAY_MS_REVERSED");
+    // Single flight: a superseded probe and a replayed reply never calibrate.
+    const staleProbe = await control("probe"), liveProbe = await control("probe");
+    assert.equal((await control("clock", clockReply(staleProbe.id, 1004), 503)).detail.code, "PROBE_MISMATCH");
+    await control("clock", clockReply(liveProbe.id, 1005));
+    assert.equal((await control("clock", clockReply(liveProbe.id, 1005), 503)).detail.code, "PROBE_MISSING");
+    console.log(JSON.stringify({ clock_overtaken_accepted: overtakenClock.window_ms, routed_window_ms: routedClock.window_ms,
+      clock_reversal_refused: true, stale_probe_refused: true }));
     const origin = Date.now() - 10000;
     let cursor = 0, seq = 100;
     const gatewayMs = () => Date.now() - origin;
     const unqualified = await control("probe");
     await delay(110);
-    await control("clock", { reply: { v: 2, t: "CLOCK_REPLY", id: unqualified.id,
+    const clockRefusal = await control("clock", { reply: { v: 2, t: "CLOCK_REPLY", id: unqualified.id,
       gb: connection.gb, ms: gatewayMs() } }, 503);
+    assert.equal(clockRefusal.error, "CLOCK_UNQUALIFIED");
+    assert.equal(clockRefusal.detail.code, "WINDOW_TOO_WIDE");
+    assert.ok(clockRefusal.detail.window_ms > 100 && clockRefusal.detail.budget_ms === 100);
+    const qualifiedProbe = await control("probe");
+    const clockAccepted = await control("clock", { reply: { v: 2, t: "CLOCK_REPLY", id: qualifiedProbe.id,
+      gb: connection.gb, ms: gatewayMs() } });
+    assert.ok(Number.isFinite(clockAccepted.window_ms) && clockAccepted.window_ms >= 0 &&
+      clockAccepted.window_ms <= 100 && clockAccepted.budget_ms === 100, JSON.stringify(clockAccepted));
+    let gatewayLost = 0;
     async function health() {
       const probe = await call("probe", { connection });
       await call("clock", { connection, reply: {
         v: 2, t: "CLOCK_REPLY", id: probe.id, gb: connection.gb, ms: gatewayMs(),
       } });
       await call("health", { connection, status: {
-        v: 2, t: "RACE_RX_STATUS", gb: connection.gb, last_r: cursor, ms: gatewayMs(), lost: 0, compatible: true,
+        v: 2, t: "RACE_RX_STATUS", gb: connection.gb, last_r: cursor, ms: gatewayMs(), lost: gatewayLost, compatible: true,
       } });
       // Simulated PRESENCE is server-seeded only inside the disposable client.
       const devices = await request(url,
@@ -658,6 +697,113 @@ async function main(binary) {
     assert.equal(JSON.parse((await leaseIngress()).data_json).rearm.count, 2, "re-arm again once the duel is over");
     await idle(preparing);
     console.log(JSON.stringify({ lease_rearm: true, concurrent_rearms: 1, refused_while_preparing: true }));
+    // Historical Gateway losses are absorbed only between duels on a reconciled,
+    // qualified transport; the baseline is frozen during a duel and any new loss still fails it.
+    await health();
+    gatewayLost = 2;
+    await control("health", { status: { ...status, last_r: cursor, ms: gatewayMs(), lost: gatewayLost } });
+    let baselined = JSON.parse((await leaseIngress()).data_json);
+    assert.equal(baselined.lost_baseline, 2);
+    assert.equal((await snapshot()).race.private.prepare_transport, null, "historical loss no longer blocks");
+    duel = await prepare(calendar[0].fixture_id, "replay");
+    gatewayLost = 3;
+    await control("health", { status: { ...status, last_r: cursor, ms: gatewayMs(), lost: gatewayLost } });
+    let lossState = await snapshot();
+    assert.equal(lossState.race.duel.state, "FINISHED");
+    assert.equal(lossState.race.duel.reason, "TRANSPORT_INCIDENT", "a new loss during RUNNING invalidates");
+    assert.equal(lossState.race.private.prepare_transport_detail.code, "RX_LOSS");
+    assert.equal(JSON.parse((await leaseIngress()).data_json).lost_baseline, 2, "baseline frozen during the duel");
+    await idle(duel);
+    const pendingLine = line(duel);
+    await control("health", { status: { ...status, last_r: cursor, ms: gatewayMs(), lost: gatewayLost } });
+    lossState = await snapshot();
+    assert.equal(lossState.race.private.ingress.lost_baseline, 2, "no baseline while RX is not reconciled");
+    assert.equal(lossState.race.private.prepare_transport, "TRANSPORT_UNHEALTHY");
+    await call("events", { connection, lines: [pendingLine] });
+    await health();
+    baselined = JSON.parse((await leaseIngress()).data_json);
+    assert.equal(baselined.lost_baseline, 3);
+    assert.equal((await snapshot()).race.private.prepare_transport, null);
+    console.log(JSON.stringify({ loss_baseline: true, frozen_during_duel: true, unreconciled_refused: true }));
+    // A stalled PREPARING/READY attempt or a lost IDLE ACK never condemns the session,
+    // without presuming any ACK, reviving an old command or awarding points.
+    const standingsNow = async () => (await snapshot()).race.standings.map((s) => [s.team_id, s.total, s.played]);
+    const pointsBefore = await standingsNow();
+    const ackFrame = (h, b, id, n) => ({ frame: { v: 2, t: "RACE_ACK", s: session, h, b, q: seq++, n, id } });
+    const retire = (gb, archive, status = 200) => request(url, "/api/quest/race/bridge/retire", { token: bridge,
+      status, body: { session_id: session, gb, instance_id: connection.instance_id, archive } });
+    const epochArchive = { rows: 2, first_r: 1, last_r: 2, reason: "Gateway redémarrée pendant la recette" };
+    await health();
+    const stalledId = (await mutation("replay", { fixture_id: calendar[0].fixture_id })).duel_id;
+    const stalled = (await snapshot()).race.private.duels.find((d) => d.id === stalledId);
+    const stalledLease = await expireLease();
+    assert.equal((await retire(connection.gb, epochArchive, 409)).error, "DUEL_ACTIVE",
+      "an epoch bound to a non-finished duel is never archived");
+    await mutation("cancel", { duel_id: stalledId, reason: "PREPARING bloqué annulé", confirmed: true });
+    await control("epoch", { last_r: stalledLease.last_r, caps });
+    await idle(stalled);
+    await health();
+    let lossDuelId = (await mutation("replay", { fixture_id: calendar[0].fixture_id })).duel_id;
+    let lossDuel = (await snapshot()).race.private.duels.find((d) => d.id === lossDuelId);
+    gatewayLost++;
+    await control("health", { status: { ...status, last_r: cursor, ms: gatewayMs(), lost: gatewayLost } });
+    for (const p of lossDuel.participants) await call("ack", ackFrame(p.hardware_id, p.boot_id, p.command_id, p.n));
+    assert.equal((await snapshot()).race.duel.state, "PREPARING", "a loss during PREPARING never yields READY");
+    assert.equal((await mutation("start", { duel_id: lossDuelId }, 503)).error, "RACE_NOT_READY");
+    await mutation("cancel", { duel_id: lossDuelId, reason: "Perte pendant PREPARING", confirmed: true });
+    await idle(lossDuel);
+    await health();
+    assert.equal(JSON.parse((await leaseIngress()).data_json).lost_baseline, gatewayLost);
+    lossDuelId = (await mutation("replay", { fixture_id: calendar[0].fixture_id })).duel_id;
+    lossDuel = (await snapshot()).race.private.duels.find((d) => d.id === lossDuelId);
+    for (const p of lossDuel.participants) await call("ack", ackFrame(p.hardware_id, p.boot_id, p.command_id, p.n));
+    assert.equal((await snapshot()).race.duel.state, "READY");
+    gatewayLost++;
+    await control("health", { status: { ...status, last_r: cursor, ms: gatewayMs(), lost: gatewayLost } });
+    assert.equal((await mutation("start", { duel_id: lossDuelId }, 503)).error, "RACE_NOT_READY",
+      "a loss during READY refuses the start");
+    await mutation("cancel", { duel_id: lossDuelId, reason: "READY bloqué annulé", confirmed: true });
+    let recoverySnap = await snapshot();
+    assert.equal(recoverySnap.race.duel.state, "FINISHED");
+    assert.equal(recoverySnap.race.duel.valid, false);
+    assert.equal(recoverySnap.race.duel.reason, "ADMIN_CANCELLED");
+    assert.deepEqual(await standingsNow(), pointsBefore, "cancelled attempts award no point");
+    const cancelledReady = recoverySnap.race.private.duels.find((d) => d.id === lossDuelId);
+    const [missing, ...delivered] = cancelledReady.idle;
+    for (const intent of delivered) await call("ack", ackFrame(intent.to, "1111111111111111", intent.id, intent.n));
+    const pendingIdle = await mutation("replay", { fixture_id: calendar[0].fixture_id }, 503);
+    assert.equal(pendingIdle.error, "IDLE_ACKS_PENDING");
+    assert.equal(pendingIdle.detail.pending, 1);
+    await mutation("reissue_idle", { reason: "court", confirmed: true }, 400);
+    await mutation("reissue_idle", { reason: "ACK IDLE perdu en recette", confirmed: false }, 400);
+    recoverySnap = await snapshot();
+    const reissueBody = { session_id: session, action: "reissue_idle", expected_phase_rev: recoverySnap.phase_rev,
+      expected_championship_rev: recoverySnap.race.snapshot_revision, expected_duel_rev: 0,
+      reason: "ACK IDLE perdu en recette", confirmed: true };
+    const reissueHeaders = { "Idempotency-Key": randomUUID() };
+    const reissued = await request(url, "/api/quest/race/admin/duel", { token: admin, body: reissueBody, headers: reissueHeaders });
+    assert.deepEqual(await request(url, "/api/quest/race/admin/duel",
+      { token: admin, body: reissueBody, headers: reissueHeaders }), reissued, "idempotent reissue");
+    assert.equal(reissued.idle_reissue.reissued, 1);
+    const reissuedDuel = (await snapshot()).race.private.duels.find((d) => d.id === lossDuelId);
+    const fresh = reissuedDuel.idle.find((p) => p.to === missing.to);
+    assert.notEqual(fresh.id, missing.id);
+    assert.ok(fresh.n > missing.n && fresh.acknowledged === false);
+    assert.deepEqual(reissuedDuel.idle_reissues.at(-1).superseded, [{ to: missing.to, id: missing.id, n: missing.n }]);
+    assert.equal((await raceOutbox()).find((r) => r.operation_id === missing.id).business_status, "cancelled");
+    assert.equal((await raceOutbox()).find((r) => r.operation_id === fresh.id).business_status, "pending");
+    assert.equal((await call("ack", ackFrame(missing.to, "1111111111111111", missing.id, missing.n))).accepted, false,
+      "a superseded IDLE ACK is never counted");
+    assert.equal((await call("ack", ackFrame(missing.to, "1111111111111111", fresh.id, missing.n))).accepted, false,
+      "new id with the old revision is refused");
+    assert.equal((await mutation("replay", { fixture_id: calendar[0].fixture_id }, 503)).error, "IDLE_ACKS_PENDING");
+    assert.equal((await call("ack", ackFrame(missing.to, "1111111111111111", fresh.id, fresh.n))).accepted, true);
+    assert.equal((await mutation("reissue_idle", { reason: "ACK IDLE perdu en recette", confirmed: true }, 409)).error,
+      "NO_PENDING_IDLE");
+    assert.deepEqual(await standingsNow(), pointsBefore, "no point from cancel, reissue or stale ACK");
+    await health();
+    console.log(JSON.stringify({ cancel_preparing_ready: true, loss_preparing_ready_refused: true,
+      idle_reissue: true, superseded_ack_refused: true, retire_refused_while_duel: true }));
     duel = await prepare(calendar[0].fixture_id, "replay");
     // Controlled failure fixtures modify only this disposable database.
     const ingressFixture = async () => (await request(url,
@@ -678,16 +824,46 @@ async function main(binary) {
     assert.equal((await snapshot()).race.duel.state, "FINISHED");
     assert.equal((await snapshot()).race.duel.valid, false);
     assert.deepEqual((await snapshot()).race.duel.lanes.map((l) => l.progress), [0, 0]);
+    // The backend incident no longer forges the Gateway counter: monotone health stays accepted.
+    await control("health", { status: { ...status, last_r: cursor, ms: gatewayMs(), lost: gatewayLost } });
+    assert.equal((await snapshot()).race.private.prepare_transport_detail.code, "TRANSPORT_INCIDENT");
     await idle(duel);
+    const incidentRefusal = await mutation("replay", { fixture_id: calendar[0].fixture_id }, 503);
+    assert.equal(incidentRefusal.error, "RACE_NOT_READY");
+    assert.equal(incidentRefusal.detail.code, "TRANSPORT_INCIDENT");
+    gatewayLost = 0;
+    const oldEpochProbe = await control("probe");
     seededIngress = await ingressFixture(); seededData = JSON.parse(seededIngress.data_json);
     await request(url, `/api/collections/quest_race_ingress/records/${seededIngress.id}`, {
       token: superuser, method: "PATCH",
       body: { data_json: JSON.stringify({ ...seededData, lease_until: Date.now() - 1 }) },
     });
     await control("cursor", {}, 409);
-    connection.gb = "3333333333333333"; wireConnection.gb = connection.gb;
+    const oldGb = connection.gb;
+    connection.gb = "3333333333333333"; wireConnection.gb = connection.gb; cursor = 0;
     await call("epoch", { connection: { ...connection, last_r: 0,
       activation_compatible: true, ordered_rx: true } });
+    // A probe of the previous boot never calibrates the new epoch.
+    assert.equal((await control("clock", clockReply(oldEpochProbe.id, 5, oldGb), 422)).error, "INVALID_CLOCK");
+    assert.equal((await control("clock", clockReply(oldEpochProbe.id, 5), 503)).detail.code, "PROBE_MISSING");
+    // After the reboot, local SHAKE rows of the old boot are archived with a server audit;
+    // the live championship epoch cannot be archived.
+    assert.equal((await retire(connection.gb, epochArchive, 409)).error, "BRIDGE_LEASE_CONFLICT");
+    await retire(oldGb, { ...epochArchive, reason: "court" }, 422);
+    await retire(oldGb, { ...epochArchive, extra: 1 }, 422);
+    const retired = await retire(oldGb, epochArchive);
+    assert.equal(retired.archived, true);
+    assert.equal(retired.audited, true);
+    const oldIngress = JSON.parse((await request(url,
+      `/api/collections/quest_race_ingress/records?filter=${encodeURIComponent(`session_uuid='${session}' && gb='${oldGb}'`)}`,
+      { token: superuser })).items[0].data_json);
+    assert.equal(oldIngress.retired.at(-1).reason, epochArchive.reason);
+    assert.ok(oldIngress.incident, "archiving never erases the old epoch's incident");
+    const sessionRace = (await request(url, `/api/collections/quest_sessions/records/${sessionRecordId}`,
+      { token: superuser })).race_json;
+    const championshipJson = typeof sessionRace === "string" ? JSON.parse(sessionRace) : sessionRace;
+    assert.equal(championshipJson.epoch_archives.at(-1).gb, oldGb);
+    assert.equal(championshipJson.gb, connection.gb);
     duel = await prepare(calendar[0].fixture_id, "replay");
     const acksBeforeShake = await eventAckCount();
     await delay(100);

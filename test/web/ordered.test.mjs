@@ -206,6 +206,86 @@ test("reload and serial reconnection preserve the durable identity and unacknowl
   assert.equal(h.store.items.size, 0);
   assert.equal(h.receipts.size, 1);
 });
+test("Gateway reboot: old-epoch SHAKE rows are archived only after a server audit, then connect succeeds", async () => {
+  const h = harness();
+  await h.b.receive(h.line(1)); await h.b.receive(h.line(2));
+  const rebooted = { ...h.connection, gb: "ffffffffffffffff" };
+  await assert.rejects(h.b.ordered.connect(rebooted, { last_r: 0 }, {}), /Ancienne epoch/);
+  assert.deepEqual(h.b.staleEpoch, { rows: 2, conflicts: 0, epochs: [`${h.connection.session_id}/${h.connection.gb}`] });
+  h.b.snapshot = { session: { session_id: h.connection.session_id, phase: "SEQUENCE" } };
+  h.b.ready = { b: rebooted.gb };
+  await assert.rejects(h.b.ordered.archiveStale("reboot Gateway pendant la recette"), /synchronisee/);
+  h.b.state.synced = true;
+  await assert.rejects(h.b.ordered.archiveStale("court"), /Motif/);
+  const original = h.api.request;
+  h.api.request = async (path, options) => {
+    h.calls.push({ path, body: structuredClone(options.body) });
+    throw new ApiError(409, "DUEL_ACTIVE");
+  };
+  await assert.rejects(h.b.ordered.archiveStale("reboot Gateway pendant la recette"), /DUEL_ACTIVE|409/);
+  assert.equal(h.store.items.size, 2, "server refusal keeps every local row");
+  for (const unaudited of [{ archived: true, audited: false }, { archived: true }, {}, null]) {
+    h.api.request = async (path, options) => {
+      if (!path.endsWith("retire")) return original(path, options);
+      return unaudited;
+    };
+    await assert.rejects(h.b.ordered.archiveStale("reboot Gateway pendant la recette"), /non audite/);
+    assert.equal(h.store.items.size, 2, `unaudited response ${JSON.stringify(unaudited)} keeps every local row`);
+    assert.ok(![...h.store.states.keys()].some((key) => key.startsWith("archive:")), "no local archive without audit");
+  }
+  h.api.request = async (path, options) => {
+    if (!path.endsWith("retire")) return original(path, options);
+    h.calls.push({ path, body: structuredClone(options.body) });
+    return { archived: true, audited: true, cursor: 0, undelivered: 2 };
+  };
+  assert.equal(await h.b.ordered.archiveStale("reboot Gateway pendant la recette"), 2);
+  const retire = h.calls.filter((c) => c.path.endsWith("retire")).at(-1).body;
+  assert.deepEqual(retire.archive, { rows: 2, first_r: 1, last_r: 2, reason: "reboot Gateway pendant la recette" });
+  assert.equal(retire.gb, h.connection.gb);
+  assert.equal(h.store.items.size, 0);
+  const archive = [...h.store.states.entries()].find(([key]) => key.startsWith("archive:"));
+  assert.equal(archive[1].rows.length, 2, "archived rows remain auditable locally");
+  assert.equal(h.b.staleEpoch, null);
+  await h.b.ordered.connect(rebooted, { last_r: 0 }, { v: 2, t: "GATEWAY_CAPS", b: rebooted.gb, race: 2, ordered_rx: true });
+});
+test("an RX_CONFLICT confined to an old epoch stays archivable after reboot and is never ingested", async () => {
+  const h = harness();
+  await h.b.receive(h.line(1));
+  await assert.rejects(h.b.receive({ ...h.line(1), ms: 999 }), /RX_CONFLICT/);
+  const gb = "ffffffffffffffff", session = h.connection.session_id;
+  h.b.snapshot = { session: { session_id: session, phase: "SEQUENCE" } };
+  h.b.ready = { b: gb, s: session };
+  h.b.state.synced = true;
+  h.b.caps = { v: 2, t: "GATEWAY_CAPS", b: gb, race: 2, ordered_rx: true };
+  h.b.raceStatus = { body: { v: 2, t: "RACE_RX_STATUS", gb, last_r: 0, ms: 1, lost: 0 }, at: h.b.now() };
+  await assert.rejects(h.b.raceControl(h.b.generation), /RX_CONFLICT durable/);
+  assert.deepEqual(h.b.staleEpoch, { rows: 1, conflicts: 1, epochs: [`${session}/${h.connection.gb}`] },
+    "the archive UI is reachable although the conflict still suspends health and ingestion");
+  assert.equal(h.calls.length, 0, "no epoch, health or event request while the conflict is pending");
+  const original = h.api.request;
+  h.api.request = async (path, options) => {
+    if (!path.endsWith("retire")) return original(path, options);
+    h.calls.push({ path, body: structuredClone(options.body) });
+    return { archived: true, audited: true, cursor: 0, undelivered: 1 };
+  };
+  assert.equal(await h.b.ordered.archiveStale("reboot Gateway apres RX_CONFLICT"), 1);
+  assert.equal(h.calls.filter((c) => c.path.endsWith("retire")).at(-1).body.gb, h.connection.gb);
+  const [, archive] = [...h.store.states.entries()].find(([key]) => key.startsWith("archive:"));
+  assert.equal(archive.rows[0].body.ms, h.line(1).ms, "original envelope kept");
+  assert.equal(archive.rows[0].conflict.ms, 999, "conflicting envelope kept");
+  assert.equal(h.store.items.size, 0);
+  await h.b.raceControl(h.b.generation);
+  assert.equal(h.b.raceConnection?.gb, gb, "new epoch connects once the old one is audited");
+  assert.ok(!h.calls.some((c) => c.path.endsWith("events")), "no old-epoch event replayed");
+  // A conflict on the current epoch remains fail-closed and is not archivable.
+  await h.b.receive({ ...h.line(1), gb });
+  await assert.rejects(h.b.receive({ ...h.line(1), gb, ms: 998 }), /RX_CONFLICT/);
+  h.b.raceConnection = null;
+  await assert.rejects(h.b.raceControl(h.b.generation), /RX_CONFLICT durable/);
+  assert.equal(h.b.staleEpoch, null);
+  assert.equal(await h.b.ordered.archiveStale("conflit epoch courante"), 0);
+  assert.equal(h.store.items.size, 1);
+});
 test("old epochs, full queues, expired lease and concurrent drains fail closed", async () => {
   const h = harness();
   await h.b.receive(h.line(1));

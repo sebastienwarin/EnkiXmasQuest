@@ -52,9 +52,11 @@ one duel may be active at a time.
    invalid with no points rather than being counted as a defeat. Participants
    must acknowledge `IDLE` before the next duel or replay can be prepared.
 
-Cancellation is an audited, confirmed operator action. It preserves the
-attempt as invalid and awards no points. A replay uses a new duel identity;
-homologated results are immutable.
+Cancellation is an audited, confirmed operator action, including for a
+stalled PREPARING or READY duel. It preserves the attempt as invalid and
+awards no points. Pending IDLE commands can be reissued with an audited reason
+and confirmation, but real acknowledgements remain required. A replay uses a
+new duel identity; homologated results are immutable.
 
 ## Gesture and ordered transport
 
@@ -68,7 +70,9 @@ rank or returns an explicit gap/conflict. On an ambiguous HTTP result, the
 bridge reads the server cursor and replays the exact batch.
 
 A missing rank, `RX_GAP`, conflicting duplicate, expired health, or invalid
-clock is an incident, not a gesture to infer. Never skip a row, fabricate a
+clock is an incident, not a gesture to infer. Historical losses can only be
+baselined under the qualified conditions described in the bridge guide; new
+losses during a duel remain incidents. Never skip a row, fabricate a
 rank, or treat `DRIVER_ACCEPTED` as server acceptance. See
 [Bridge Reliability](Bridge-Reliability.md) for ownership, cursor recovery,
 lease rules and operator steps.

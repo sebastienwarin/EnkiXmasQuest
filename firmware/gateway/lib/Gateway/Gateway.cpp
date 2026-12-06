@@ -1,6 +1,7 @@
 #include "Gateway.h"
 
 #include <ArduinoJson.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 
@@ -170,9 +171,10 @@ uint64_t fingerprint(const char *bytes) {
 }
 
 Gateway::Gateway(uint8_t channel, const char *boot, RadioSend send, SaveActivationQuota saveQuota)
-    : channel_(channel), send_(send), saveQuota_(saveQuota) {
+    : channel_(channel), send_(send), saveQuota_(saveQuota), output_(new (std::nothrow) char[OutputBytes]) {
     if (hex(boot, 16)) { strcpy(boot_, boot); }
 }
+Gateway::~Gateway() { delete[] output_; }
 bool Gateway::restoreActivationQuota(size_t index, const ActivationQuota &quota) {
     if (index >= DeviceLimit || quota.hardware[16] || quota.session[36] || quota.operation[36] ||
         !hex(quota.hardware, 16) || !uuid(quota.session) || !uuid(quota.operation) ||
@@ -183,26 +185,42 @@ bool Gateway::restoreActivationQuota(size_t index, const ActivationQuota &quota)
     entry.attempts = quota.attempts; entry.accepted = quota.accepted;
     return true;
 }
-void Gateway::emit(const char *bytes, size_t length) {
-    if (length > LineLimit || outputCount_ == OutputSize) {
+void Gateway::emit(const char *bytes, size_t length, bool telemetry) {
+    const size_t free = output_ ? OutputBytes - outputUsed_ : 0;
+    if (telemetry && (length > LineLimit || length + 1 + CriticalReserve > free)) {
+        ++telemetryDropped_;
+        return;
+    }
+    if (length > LineLimit || length + 1 > free) {
         ++outputDropped_; ++errors_;
         if (raceHost_) { ++raceLost_; }
         return;
     }
-    const size_t index = (outputHead_ + outputCount_) % OutputSize;
-    memcpy(outputs_[index], bytes, length);
-    outputs_[index][length] = '\n';
-    outputs_[index][length + 1] = 0;
-    lengths_[index] = static_cast<uint16_t>(length + 1);
-    ++outputCount_;
+    size_t index = (outputHead_ + outputUsed_) % OutputBytes;
+    for (size_t offset = 0; offset < length; ++offset) {
+        output_[index] = bytes[offset];
+        index = (index + 1) % OutputBytes;
+    }
+    output_[index] = '\n';
+    outputUsed_ += length + 1;
+    if (outputUsed_ > outputPeak_) { outputPeak_ = outputUsed_; }
 }
 bool Gateway::output(char bytes[LineLimit + 2], size_t &length) {
-    if (!outputCount_) { return false; }
-    length = lengths_[outputHead_];
-    memcpy(bytes, outputs_[outputHead_], length + 1);
-    outputHead_ = (outputHead_ + 1) % OutputSize;
-    --outputCount_;
+    if (!outputUsed_) { return false; }
+    length = 0;
+    while (length < LineLimit + 1 && length < outputUsed_) {
+        const char byte = output_[(outputHead_ + length) % OutputBytes];
+        bytes[length++] = byte;
+        if (byte == '\n') { break; }
+    }
+    bytes[length] = 0;
+    outputHead_ = (outputHead_ + length) % OutputBytes;
+    outputUsed_ -= length;
     return true;
+}
+void Gateway::firmware(const char *version) {
+    if (!version || strlen(version) > FirmwareLimit) { return; }
+    strcpy(firmware_, version);
 }
 void Gateway::error(const char *code, const char *id) {
     ++errors_;
@@ -224,6 +242,9 @@ void Gateway::heartbeat(uint32_t now) {
     doc["s"] = *session_ ? session_ : nullptr; doc["uptime_ms"] = now;
     doc["rx"] = rx_; doc["tx"] = tx_; doc["duplicates"] = duplicates_; doc["errors"] = errors_;
     doc["rx_dropped"] = rxDropped_; doc["tx_dropped"] = txDropped_; doc["output_dropped"] = outputDropped_;
+    doc["telemetry_dropped"] = telemetryDropped_; doc["fw"] = firmware_;
+    doc["heap_free"] = heapFree_; doc["heap_min"] = heapMin_;
+    doc["out_peak"] = static_cast<uint32_t>(outputPeak_); doc["rxq_peak"] = ingressPeak_;
     char bytes[768];
     emit(bytes, serializeJson(doc, bytes, sizeof(bytes)));
 }
@@ -506,7 +527,7 @@ void Gateway::receive(const uint8_t source[6], const char *bytes, size_t length,
     if (shake) { envelope["r"] = rank; envelope["ms"] = now; }
     envelope["duplicate"] = duplicate; envelope["frame"] = obj;
     char output[LineLimit + 1];
-    emit(output, serializeJson(envelope, output, sizeof(output)));
+    emit(output, serializeJson(envelope, output, sizeof(output)), equal(obj["t"], "PRESENCE"));
 }
 void Gateway::tick(uint32_t now, uint32_t random) {
     if (due(now, heartbeatDue_)) { heartbeat(now); heartbeatDue_ = now + 2000; }

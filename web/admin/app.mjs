@@ -1,7 +1,8 @@
 import { PocketBase, ApiError, Realtime, baseUrl, diagnosticUrl } from "./api.mjs";
 import { Bridge } from "./bridge.mjs";
 import { DurableQueue } from "./queue.mjs";
-import { WebSerialTransport } from "./serial.mjs";
+import { BAUD_RATES, CLOSE_RECOVERY, WebSerialTransport } from "./serial.mjs";
+const BAUD_KEY = "quest-gateway-baud";
 import { GatewaySimulator } from "./simulator.mjs";
 import { Access, URL_KEY } from "./access.mjs";
 import { loadConfig, configuredUrl } from "./config.mjs";
@@ -11,7 +12,7 @@ import { raceModel, raceRecommendation, raceCommand, RACE_ERRORS,
   wordClosureCommand, saveRaceOperation, loadRaceOperation, clearRaceOperation, FIRMWARE_PROFILES, FIRMWARE_USAGES,
   firmwareSummary, catalogMutationCommand, catalogMutationResultMatches, catalogReplacementRequired,
   catalogApplicationCommand, catalogApplicationResultMatches, startChapterModel, startChapterCommand,
-  START_CHAPTERS, SKIPPED_LABELS, raceTransport, racePrepareBlockers } from "./race.mjs";
+  START_CHAPTERS, SKIPPED_LABELS, raceTransport, racePrepareBlockers, lossText, transportDetailText } from "./race.mjs";
 
 const $ = (id) => document.getElementById(id);
 let api, bridge, queue, realtime, transport, releaseLock, admin, publicState;
@@ -478,8 +479,9 @@ function renderRace(canMutate, phase, warnings) {
   const prepareTransport = race?.private?.prepare_transport || null;
   prepareBlockers = race ? racePrepareBlockers({ canMutate, phase, model, optionsCount: options.length, prepareTransport }) : [];
   $("race-prepare").disabled = !!prepareBlockers.length || !race;
+  const prepareDetail = transportDetailText(race?.private?.prepare_transport_detail);
   $("race-prepare-reason").textContent = race && !active && prepareBlockers.length ?
-    `« Préparer le duel » indisponible : ${prepareBlockers.join(" · ")}.` : "";
+    `« Préparer le duel » indisponible : ${prepareBlockers.join(" · ")}${prepareDetail ? ` · détail serveur ${prepareDetail}` : ""}.` : "";
   transportStatus = race ? raceTransport({ attached: !!bridge?.state.connected,
     lease: bridge?.lease, prepareTransport }) : null;
   $("race-transport-status").textContent = transportStatus ? `Transport : ${transportStatus.text}` : "";
@@ -489,10 +491,11 @@ function renderRace(canMutate, phase, warnings) {
   $("race-start").disabled = !canMutate || phase !== "SEQUENCE" || active?.state !== "READY" ||
     race?.private?.readiness !== null || !model.targeting;
   $("race-cancel").disabled = !canMutate || phase !== "SEQUENCE" || !active;
+  $("race-reissue").disabled = !canMutate || phase !== "SEQUENCE" || !!active || !pendingIdle.length;
   $("race-summary").textContent = race ? `${race.championship_state} · révision ${race.snapshot_revision} · ${duel ? `tentative ${duel.attempt} · ${duel.id} · ${duel.state} · ACK ACTIVE ${model.acknowledged}/${members.length}` : "aucun duel préparé"} · IDLE manquants ${pendingIdle.length}` : "";
   $("race-timer").textContent = model.remaining === null ? "" : `${model.remaining} s / 90`;
   const ingress = race?.private?.ingress;
-  $("race-stream").textContent = ingress ? `SHAKE RX acquis ${ingress.last_r}/${ingress.high_r} · pertes ${ingress.lost} · Gateway ordered_rx=${ingress.ordered_rx === true} · voie ordonnée ${ingress.compatible === true ? "compatible" : "non compatible"}${ingress.incident ? ` · incident ${ingress.incident.reason}` : ""}` :
+  $("race-stream").textContent = ingress ? `SHAKE RX acquis ${ingress.last_r}/${ingress.high_r} · ${lossText(ingress)} · Gateway ordered_rx=${ingress.ordered_rx === true} · voie ordonnée ${ingress.compatible === true ? "compatible" : "non compatible"}${ingress.incident ? ` · incident ${ingress.incident.reason}` : ""}` :
     race ? "Bridge / epoch : attendre la qualification serveur." : "";
   const lanes = race?.duel?.lanes || [];
   replaceChanged("race-lanes", JSON.stringify(lanes.map((l) => [l.team_id, l.progress, l.team_name, l.color, l.team_shape])), () =>
@@ -513,7 +516,7 @@ function renderRace(canMutate, phase, warnings) {
   $("race-readiness").textContent = race ? `${readiness ? `${readiness} : ${RACE_ERRORS[readiness] || "Refus serveur"}` :
     active?.state === "READY" ? "READY confirmé par le serveur" : "Aucun verdict READY confirmé"} · ${model.acknowledged}/${members.length} ACK ACTIVE${race.private?.preparation_timed_out ? " · TIMEOUT DE PRÉPARATION (30 s)" : ""}` : "";
   $("race-transport-reason").textContent = model.details ?
-    `Diagnostic serveur : ${model.details.reason || "aucun blocage"} · Transport : ${model.details.transport_reason || "aucun blocage transport"}. Les participants restent diagnostiqués même si le transport est indisponible.` : "";
+    `Diagnostic serveur : ${model.details.reason || "aucun blocage"} · Transport : ${model.details.transport_reason || "aucun blocage transport"}${model.details.transport_detail ? ` (${transportDetailText(model.details.transport_detail)})` : ""}. Les participants restent diagnostiqués même si le transport est indisponible.` : "";
   list("race-configuration-blockers", (model.details?.configuration_blockers || []).map(readinessLabel));
   $("race-targeting").textContent = duel ? `${model.targeting ? "Ciblage serveur : uniquement les deux équipes du duel" : "CIBLAGE INCOHÉRENT : ne pas lancer"} · ${model.spectators.length} Buddies spectateurs, sans intention ACTIVE dans cette tentative. L'état radio individuel des spectateurs n'est pas exposé.` : "";
   replaceChanged("race-health", JSON.stringify(model.health), () => model.health.flatMap(([key, value]) => {
@@ -805,7 +808,10 @@ function render() {
     ["PocketBase / SSE", `${seconds(state?.backendAt)} / ${realtimeState}`],
     ["Latence dernier échange", state?.latency === null || !state ? "—" : `${state.latency} ms (USB ou HTTP, pas latence RF)`],
     ["Compteurs radio", heartbeat ? `RX ${heartbeat.rx} / TX ${heartbeat.tx} / doublons ${heartbeat.duplicates} / erreurs ${heartbeat.errors}` : "—"],
-    ["Pertes de files Gateway", heartbeat ? `RX ${heartbeat.rx_dropped} / TX ${heartbeat.tx_dropped} / USB ${heartbeat.output_dropped}` : "—"],
+    ["Pertes de files Gateway", heartbeat ? `RX ${heartbeat.rx_dropped} / TX ${heartbeat.tx_dropped} / USB ${heartbeat.output_dropped}` +
+      (heartbeat.fw === undefined ? " (ancien firmware Gateway)" : ` / télémétrie ${heartbeat.telemetry_dropped}`) : "—"],
+    ["Santé Gateway", heartbeat?.fw === undefined ? "—" :
+      `${heartbeat.fw || "?"} · heap ${heartbeat.heap_free} o (min ${heartbeat.heap_min}) · pic USB ${heartbeat.out_peak} o · pic file RX ${heartbeat.rxq_peak}`],
     ["Commandes locales à transmettre", String(state?.commands || 0)],
     ["Outbox serveur (UUID USB uniques)", bridge?.snapshot?.diagnostics ?
       `${bridge.snapshot.diagnostics.unique_waiting_transport} en attente transport / ${bridge.snapshot.diagnostics.unique_total} historiques ; ${bridge.snapshot.diagnostics.logical_unique_total} intentions/réponses distinctes ; ${bridge.snapshot.diagnostics.business_waiting} en attente métier` : "—"],
@@ -822,10 +828,19 @@ function render() {
     dt.textContent = key; dd.textContent = value;
     return [dt, dd];
   }));
-  $("connect").disabled = !bridgeAuth || connecting || !!state?.connected || !navigator.serial || !queue;
+  $("connect").disabled = !bridgeAuth || connecting || !!state?.connected || !!transport?.closeState || !navigator.serial || !queue;
   $("reconnect").disabled = $("connect").disabled;
-  $("simulate").disabled = !bridgeAuth || connecting || !!state?.connected || !queue;
-  $("disconnect").disabled = !state?.connected;
+  $("simulate").disabled = !bridgeAuth || connecting || !!state?.connected || !!transport?.closeState || !queue;
+  $("baud-rate").disabled = connecting || !!state?.connected;
+  const closeState = transport?.closeState;
+  $("usb-close-status").textContent = closeState ?
+    `${closeState === "close_pending" ? "Fermeture USB en attente" : closeState === "close_failed" ? "Échec de fermeture USB" : "Fermeture USB en cours"} — ${CLOSE_RECOVERY}.` : "";
+  const stale = bridge?.staleEpoch;
+  $("epoch-archive-status").textContent = stale ?
+    `${stale.rows} ligne(s) SHAKE locale(s) d’une autre epoch (${stale.epochs.join(", ")})${stale.conflicts ? `, dont ${stale.conflicts} en RX_CONFLICT` : ""} bloquent la voie ordonnée.` :
+    "Aucune ligne d’ancienne epoch détectée.";
+  $("epoch-archive").disabled = !bridgeAuth || !stale || !state?.synced;
+  $("disconnect").disabled = !state?.connected && !closeState;
   $("status").disabled = !state?.connected;
   $("resume").disabled = !bridgeAuth;
   $("replay").disabled = !bridgeAuth || !state?.synced;
@@ -1084,7 +1099,11 @@ async function claimPort() {
   });
 }
 async function disconnect() {
-  if (transport) await transport.close();
+  if (transport && await transport.close() === false) {
+    // Lock and handle stay held: the OS may still own the port.
+    render();
+    throw new Error(CLOSE_RECOVERY);
+  }
   transport = null;
   releaseLock?.();
   releaseLock = null;
@@ -1104,14 +1123,19 @@ async function connect(kind) {
     simulated = kind === "simulator";
     const received = (message) => bridge.receive(message);
     const failed = (error) => log("error", `USB : ${error.message}`);
-    const closed = () => { bridge.detached(); transport = null; releaseLock?.(); releaseLock = null; render(); };
+    const closed = (confirmed = true) => {
+      if (bridge.transport || bridge.state.connected) bridge.detached();
+      if (confirmed) { transport = null; releaseLock?.(); releaseLock = null; }
+      render();
+    };
     transport = simulated ? new GatewaySimulator(received, failed, closed, { count }) :
-      new WebSerialTransport(navigator.serial, received, failed, closed);
+      new WebSerialTransport(navigator.serial, received, failed, closed, { baudRate: Number($("baud-rate").value) });
     bridge.attach(transport);
     await transport.open(kind === "reconnect");
     lastError = "";
   } catch (error) {
-    await disconnect();
+    try { await disconnect(); }
+    catch (closeError) { log("error", `USB : ${closeError.message}`); }
     bridge.detached();
     throw error;
   } finally { connecting = false; render(); }
@@ -1206,6 +1230,19 @@ $("forget").onclick = action(() => logout(true));
 $("connect").onclick = action(() => connect("serial"));
 $("reconnect").onclick = action(() => connect("reconnect"));
 $("simulate").onclick = action(() => connect("simulator"));
+$("baud-rate").onchange = () => { try { storage?.setItem(BAUD_KEY, $("baud-rate").value); } catch { /* memory only */ } };
+$("epoch-archive").onclick = action(async () => {
+  render();
+  if ($("epoch-archive").disabled) throw new Error("Aucune ancienne epoch à archiver ou Gateway non synchronisée");
+  const reason = $("epoch-archive-reason").value.trim();
+  if (reason.length < 8 || reason.length > 240) throw new Error("Motif : 8 à 240 caractères");
+  if (!$("epoch-archive-confirmed").checked) throw new Error("Confirmer explicitement l'archivage");
+  if (!confirm("Archiver les lignes SHAKE de l'ancienne epoch ? Elles ne seront jamais acquises par le serveur.")) return;
+  const count = await bridge.ordered.archiveStale(reason);
+  log("info", `Ancienne epoch archivée : ${count} ligne(s) locale(s)`);
+  $("epoch-archive-confirmed").checked = false;
+  $("epoch-archive-reason").value = "";
+});
 $("disconnect").onclick = action(disconnect);
 $("status").onclick = action(() => transport.send({ v: 1, t: "HOST_STATUS" }));
 $("resume").onclick = action(() => bridge.resume());
@@ -1292,7 +1329,7 @@ for (const [id, name] of [["catalog-qualify", "qualify"], ["catalog-revoke", "re
   });
 }
 const RACE_ACTION_LABELS = { open: "Ouverture du championnat", prepare: "Préparation du duel",
-  start: "Lancement de la course", cancel: "Annulation de la tentative" };
+  start: "Lancement de la course", cancel: "Annulation de la tentative", reissue_idle: "Réémission des IDLE" };
 // Result of the operator's own race command, shown next to the buttons whatever the bridge logs.
 function raceAction(name, handler) {
   return action(async (event) => {
@@ -1437,6 +1474,19 @@ $("race-cancel").onclick = raceAction("cancel", async () => {
   $("race-cancel-reason").value = "";
   return true;
 });
+$("race-reissue").onclick = raceAction("reissue_idle", async () => {
+  render();
+  if ($("race-reissue").disabled) throw new Error("Aucun IDLE manquant hors tentative active");
+  const reason = $("race-reissue-reason").value.trim();
+  if (reason.length < 8 || reason.length > 240) throw new Error("Motif : 8 à 240 caractères");
+  if (!$("race-reissue-confirmed").checked) throw new Error("Confirmer explicitement la réémission");
+  const command = raceCommand(admin, "reissue_idle");
+  if (!confirm("Remplacer les commandes IDLE non confirmées par de nouvelles commandes ? Les anciens ACK ne compteront plus.")) return false;
+  await mutate(command.path, { ...command.body, reason, confirmed: true });
+  $("race-reissue-confirmed").checked = false;
+  $("race-reissue-reason").value = "";
+  return true;
+});
 $("create").onclick = action(async () => {
   const channel = Number($("channel").value);
   if (!Number.isInteger(channel) || channel < 1 || channel > 11) throw new Error("Canal 1..11 requis");
@@ -1538,10 +1588,12 @@ $("export-diagnostics").onclick = action(async () => {
       active_expected: race.members.length,
       idle_pending: race.pendingIdle.length,
       prepare_transport: admin.race.private?.prepare_transport ?? null,
-      ingress: admin.race.private?.ingress ? (({ gb, lease_until, health_at, compatible, lost, last_r, high_r, rearm, incident }) => ({
+      prepare_transport_detail: admin.race.private?.prepare_transport_detail ?? null,
+      ingress: admin.race.private?.ingress ? (({ gb, lease_until, health_at, compatible, lost, lost_baseline, baseline_at, last_r, high_r, rearm, incident }) => ({
         gb, lease_remaining_ms: lease_until - Date.parse(admin.race.server_now),
-        health_age_ms: Date.parse(admin.race.server_now) - health_at, compatible, lost, last_r, high_r,
-        rearm: rearm ?? null, incident: incident?.reason ?? null }))(admin.race.private.ingress) : null,
+        health_age_ms: Date.parse(admin.race.server_now) - health_at, compatible, lost,
+        lost_baseline: lost_baseline ?? 0, baseline_at: baseline_at ?? null, last_r, high_r,
+        rearm: rearm ?? null, incident: incident ?? null }))(admin.race.private.ingress) : null,
       transport_status: transportStatus,
       last_action: raceNotice,
     } : null,
@@ -1585,6 +1637,8 @@ try {
 try {
   storage = window.localStorage;
   $("url").value = configuredUrl(runtimeUrl, storage.getItem(URL_KEY), (message) => log("info", message));
+  const baud = storage.getItem(BAUD_KEY);
+  if (BAUD_RATES.includes(Number(baud))) $("baud-rate").value = baud;
 } catch (error) {
   storage = null;
   $("url").value = runtimeUrl;

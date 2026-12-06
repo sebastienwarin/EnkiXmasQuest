@@ -46,19 +46,25 @@ export class DurableQueue {
       return request;
     });
   }
-  async add(item) {
+  // limit < QUEUE_LIMIT keeps headroom so ordered SHAKE lines are never starved by other traffic.
+  async add(item, limit = QUEUE_LIMIT) {
     return new Promise((resolve, reject) => {
       const tx = this.db.transaction("pending", "readwrite");
       const store = tx.objectStore("pending");
       let full = false;
       const count = store.count();
       count.onsuccess = () => {
-        if (count.result >= QUEUE_LIMIT) { full = true; tx.abort(); }
+        if (count.result >= limit) { full = true; tx.abort(); }
         else store.add(item);
       };
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(full ? new Error("File locale pleine (512) : bridge arrete") : tx.error);
+      tx.onabort = () => {
+        if (!full) return reject(tx.error);
+        const error = new Error(`File locale pleine (${limit}) : ligne non conservee`);
+        error.code = "QUEUE_FULL";
+        reject(error);
+      };
     });
   }
 }

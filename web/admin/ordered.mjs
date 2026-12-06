@@ -44,12 +44,70 @@ export class OrderedLane {
       await action();
     });
   }
+  // Operator-initiated: SHAKE rows of another Gateway boot or session are never delivered on the
+  // current epoch. Each retired epoch is first audited (and possibly refused) by the server, then
+  // its rows are kept in the local archive store before leaving the pending queue.
+  async archiveStale(reason) {
+    const b = this.bridge;
+    const gb = b.ready?.b, session = b.snapshot?.session?.session_id;
+    if (!gb || !session || !b.state.synced) throw new Error("Gateway synchronisee requise pour identifier l'epoch courante");
+    if (typeof reason !== "string" || reason.trim().length < 8 || reason.length > 240) {
+      throw new Error("Motif : 8 a 240 caracteres");
+    }
+    if (!b.locks) throw new Error("Web Locks requis pour le bridge ordonne");
+    let archived = 0;
+    await b.locks.request(`quest-shake:${b.api.url}`, { ifAvailable: true }, async (lock) => {
+      if (!lock) throw new Error("Drain SHAKE en cours : reessayer l'archivage");
+      const rows = (await b.queue.all()).filter((row) => row.lane === "shake" && row.target === b.api.url &&
+        (row.body.gb !== gb || row.session !== session));
+      const groups = new Map();
+      for (const row of rows) {
+        const key = `${row.session}:${row.body.gb}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+      }
+      for (const group of groups.values()) {
+        const ranks = group.map((row) => row.body.r);
+        const response = await b.request("shake", "/api/quest/race/bridge/retire", { role: "quest_bridge",
+          body: { session_id: group[0].session, gb: group[0].body.gb, instance_id: b.instanceId,
+            archive: { rows: group.length, first_r: Math.min(...ranks), last_r: Math.max(...ranks), reason: reason.trim() } } });
+        // Rows only leave the queue once the server confirms a durable audit of this exact epoch.
+        if (response?.archived !== true || response?.audited !== true) {
+          throw new Error(`Archivage non audite par le serveur pour l'epoch ${group[0].body.gb} : lignes SHAKE conservees`);
+        }
+        const at = b.now();
+        await b.queue.raceState(`archive:${b.api.url}:${group[0].session}:${group[0].body.gb}:${at}`,
+          { at, reason: reason.trim(), server: response, rows: group });
+        await b.queue.removeMany(group.map((row) => row.id));
+        archived += group.length;
+        const conflicts = group.filter((row) => row.conflict).length;
+        b.log("error", `Epoch ${group[0].body.gb} archivee : ${group.length} ligne(s) SHAKE locale(s)` +
+          `${conflicts ? ` dont ${conflicts} RX_CONFLICT (enveloppes conservees dans l'archive)` : ""}, ` +
+          `${response?.undelivered ?? "?"} jamais acquise(s) par le serveur — aucune secousse reconstruite`);
+      }
+    });
+    b.staleEpoch = null;
+    b.lease.next = 0;
+    return archived;
+  }
+  // Rows of another Gateway boot or session are identified before any health gate, so a durable
+  // RX_CONFLICT confined to a retired epoch stays reachable by the audited archive. Detection
+  // never ingests: connect() and drain() still refuse while such rows remain.
+  async detectStale(session, gb) {
+    const b = this.bridge;
+    const stale = (await b.queue.all()).filter((row) => row.lane === "shake" && row.target === b.api.url &&
+      (row.body.gb !== gb || row.session !== session));
+    b.staleEpoch = stale.length ? { rows: stale.length, conflicts: stale.filter((row) => row.conflict).length,
+      epochs: [...new Set(stale.map((row) => `${row.session}/${row.body.gb}`))] } : null;
+    return stale;
+  }
   async connect(connection, status, caps) {
     const b = this.bridge;
     const generation = b.generation, session = b.snapshot?.session?.session_id, gb = b.ready?.b;
     const rows = (await b.queue.all()).filter((row) => row.lane === "shake" && row.target === b.api.url);
-    if (rows.some((row) => row.body.gb !== connection.gb || row.session !== connection.session_id)) {
-      throw new Error("Ancienne epoch non acquittee : reconciliation manuelle requise");
+    const stale = await this.detectStale(connection.session_id, connection.gb);
+    if (stale.length) {
+      throw new Error("Ancienne epoch non acquittee : archiver explicitement les lignes SHAKE locales de l'ancienne epoch");
     }
     const key = `${b.api.url}:${connection.session_id}:${connection.gb}`;
     let state = await b.queue.raceState(key);

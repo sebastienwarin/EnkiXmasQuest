@@ -13,7 +13,9 @@ export const RACE_ERRORS = {
   INVALID_TEAM_ROSTER: "Effectif, affectation ou symboles personnels incompatibles.",
   DUEL_ACTIVE: "Une tentative est déjà active.",
   INVALID_FIXTURE: "Rencontre absente de cette session ou déjà homologuée.",
-  IDLE_ACKS_PENDING: "Désactivation précédente non confirmée : attendre les RACE_ACK IDLE.",
+  IDLE_ACKS_PENDING: "Désactivation précédente non confirmée : attendre les RACE_ACK IDLE ; si un ACK est perdu ou la Gateway a redémarré, « Réémettre les IDLE manquants ».",
+  NO_PENDING_IDLE: "Aucun IDLE en attente : rien à réémettre.",
+  INVALID_ARCHIVE: "Archivage d'epoch invalide : aucune ligne locale supprimée.",
   ATTEMPT_LIMIT: "Budget de 100 tentatives par session épuisé.",
   RESULT_IMMUTABLE: "Une tentative terminée ne peut pas être modifiée.",
   REVISION_EXHAUSTED: "Plafond de révisions atteint.",
@@ -220,7 +222,7 @@ export function raceModel(admin, snapshotAt, localNow = Date.now()) {
     ["Qualification transport", ingress?.compatible === true ? "Voie ordonnée qualifiée" : "Non qualifiée"],
     ["Bail / epoch", ingress ? `${now < ingress.lease_until ? "Bail valide" : "Bail expiré"} · ${ingress.instance_id}${ingress.rearm ? ` · réarmé hors duel ×${ingress.rearm.count}` : ""}${active && active.gb !== ingress.gb ? " · EPOCH INCOHÉRENTE" : ""}` : "Non établis"],
     ["Santé transport (3 s)", age(ingress?.health_at, 3000) ? "Récente" : "Absente ou périmée"],
-    ["SHAKE ordonné / RX", ingress ? `Acquis ${ingress.last_r} / annoncé ${ingress.high_r} · pertes ${ingress.lost}${ingress.last_r !== ingress.high_r ? " · TROU RX" : " · curseur contigu"}` : "Aucun curseur acquis"],
+    ["SHAKE ordonné / RX", ingress ? `Acquis ${ingress.last_r} / annoncé ${ingress.high_r} · ${lossText(ingress)}${ingress.last_r !== ingress.high_r ? " · TROU RX" : " · curseur contigu"}${ingress.incident ? ` · incident serveur ${ingress.incident.reason}` : ""}` : "Aucun curseur acquis"],
     ["Calibration horloge", age(calibration?.at, 5000) && clockWidth <= 100 ? `Qualifiée · intervalle ${Math.ceil(clockWidth)} ms` : "Absente ou non qualifiée (5 s / 100 ms)"],
     ["Watchdog", age(privateView?.watchdog_last_tick, 2000) ? "Récent (≤ 2 s)" : "Absent ou périmé"],
     ["Firmware / allowlist", admin?.firmware_qualification ?
@@ -274,11 +276,17 @@ export function raceRecommendation(model) {
   if (race.championship_state === "FINISHED") return { panel: "race-calendar-panel", title: "Afficher le classement final", description: "Championnat terminé. Aucune route de transition FINAL n'est livrée ; ne pas inventer de suite.", secondary };
   const transport = race.private.prepare_transport;
   return { target: "race-prepare", title: duel ? "Préparer la rencontre suivante" : "Préparer le duel",
-    description: transport ? `Transport non qualifié par le serveur : ${PREPARE_TRANSPORT[transport] || transport}. Voir l'état du transport dans « Actions du championnat ».` :
+    description: transport ? `Transport non qualifié par le serveur : ${PREPARE_TRANSPORT[transport] || transport}${race.private.prepare_transport_detail ? ` — ${transportDetailText(race.private.prepare_transport_detail)}` : ""}. Voir l'état du transport dans « Actions du championnat ».` :
       `${fixtures.length} rencontre(s) à jouer. Sélection limitée au calendrier serveur ; une tentative annulée sera rejouée sous un nouvel identifiant.`, secondary };
 }
 
 // Server verdict (snapshot private.prepare_transport) mirrored from prepare() preconditions.
+// Gateway race-loss counter split into the frozen historical baseline and new losses.
+export function lossText(ingress) {
+  const baseline = ingress.lost_baseline || 0;
+  return `pertes Gateway ${ingress.lost} (historiques ${baseline}, nouvelles ${Math.max(0, ingress.lost - baseline)})`;
+}
+
 export const PREPARE_TRANSPORT = {
   NO_EPOCH: "aucune epoch Gateway enregistrée",
   LEASE_EXPIRED: "bail Bridge expiré côté serveur",
@@ -288,6 +296,41 @@ export const PREPARE_TRANSPORT = {
   CLOCK_INVALID: "horloge Gateway non qualifiée",
   WATCHDOG_UNAVAILABLE: "watchdog serveur absent",
 };
+
+// Precise server diagnostic behind the stable coarse code.
+export const TRANSPORT_DETAILS = {
+  NO_EPOCH: "aucune epoch Gateway",
+  LEASE_EXPIRED: "bail expiré",
+  HEALTH_MISSING: "aucune santé RACE_RX_STATUS reçue depuis l'epoch/réarmement",
+  HEALTH_STALE: "santé périmée (> 3 s)",
+  LANE_INCOMPATIBLE: "voie ordonnée non compatible",
+  TRANSPORT_INCIDENT: "incident transport serveur sur cette epoch (nouvelle epoch Gateway requise)",
+  RX_LOSS: "nouvelles pertes Gateway au-delà de la baseline",
+  RX_GAP: "rang SHAKE manquant > 2 s",
+  RX_PENDING: "rangs SHAKE annoncés non acquis",
+  CLOCK_MISSING: "aucune calibration horloge acceptée",
+  CLOCK_STALE: "calibration horloge > 5 s",
+  CLOCK_WIDE: "intervalle horloge > 100 ms",
+  WATCHDOG_UNAVAILABLE: "watchdog serveur absent",
+  WINDOW_TOO_WIDE: "aller-retour sonde > budget",
+  PROBE_MISSING: "aucune sonde en cours côté serveur",
+  PROBE_MISMATCH: "réponse à une sonde remplacée",
+  PROBE_REVERSED: "horloge serveur non monotone",
+  GATEWAY_MS_REVERSED: "horloge Gateway non monotone",
+};
+
+export function transportDetailText(detail) {
+  if (!detail || typeof detail !== "object" || typeof detail.code !== "string") return "";
+  const label = TRANSPORT_DETAILS[detail.code] || detail.code;
+  const facts = [];
+  if (detail.code === "RX_LOSS") facts.push(`pertes ${detail.lost}, baseline ${detail.baseline}`);
+  if (Number.isFinite(detail.last_r) && Number.isFinite(detail.high_r)) facts.push(`acquis ${detail.last_r}/${detail.high_r}`);
+  if (Number.isFinite(detail.age_ms)) facts.push(`âge ${Math.round(detail.age_ms)} ms`);
+  if (Number.isFinite(detail.width_ms)) facts.push(`largeur ${detail.width_ms} ms`);
+  if (Number.isFinite(detail.window_ms)) facts.push(`fenêtre ${Math.round(detail.window_ms)}/${detail.budget_ms} ms`);
+  if (detail.incident?.reason) facts.push(`incident ${detail.incident.reason}${detail.incident.r ? ` r=${detail.incident.r}` : ""}`);
+  return `${detail.code} : ${label}${facts.length ? ` (${facts.join(", ")})` : ""}`;
+}
 
 const LEASE_HINTS = {
   BRIDGE_LEASE_CONFLICT: "bail tenu par une autre régie, ou expiré pendant un duel : fermer l'autre onglet/poste, ou terminer/annuler le duel. Le serveur est réinterrogé automatiquement (~15 s).",
@@ -337,6 +380,9 @@ export function raceCommand(admin, action, fixtureId) {
     if (!fixture) throw new Error("Choisir une rencontre du calendrier serveur non homologuée");
     body.fixture_id = fixture.fixture_id;
     body.action = model.race.private.duels.some((d) => d.fixture_id === fixtureId) ? "replay" : "prepare";
+  } else if (action === "reissue_idle") {
+    if (model.active || !model.pendingIdle.length) throw new Error("Aucun IDLE manquant hors tentative active");
+    body.action = action;
   } else {
     if (!model.active) throw new Error("Aucune tentative active");
     if (action === "start" && (model.active.state !== "READY" || model.race.private.readiness !== null)) {
@@ -475,24 +521,26 @@ export function loadRaceOperation(storage, url) {
   const opening = operation.path.endsWith("/championship");
   const closingWord = opening && ["close_word", "enter_championship"].includes(body.action);
   const fixture = ["prepare", "replay"].includes(body.action);
+  const reissue = body.action === "reissue_idle";
   const keys = firmware ? ["session_id", "expected_phase_rev", "expected_championship_rev", "expected_duel_rev",
     "duel_id", ...(catalog ? ["profile", "replace_existing"] : []), "allowlist", "reason", "confirmed"] : opening ?
     ["session_id", "expected_phase_rev", "action", ...(closingWord ? ["reason", "confirmed"] : [])] :
     ["session_id", "expected_phase_rev", "expected_championship_rev", "expected_duel_rev", "action",
-      fixture ? "fixture_id" : "duel_id", ...(body.action === "cancel" ? ["reason", "confirmed"] : [])];
+      ...(fixture ? ["fixture_id"] : reissue ? [] : ["duel_id"]),
+      ...(body.action === "cancel" || reissue ? ["reason", "confirmed"] : [])];
   if (Object.keys(body).length !== keys.length || keys.some((key) => !Object.hasOwn(body, key)) ||
       (!firmware && !(opening ? ["open", "close_word", "enter_championship"].includes(body.action) :
-        ["prepare", "replay", "start", "cancel"].includes(body.action))) ||
+        ["prepare", "replay", "start", "cancel", "reissue_idle"].includes(body.action))) ||
       keys.filter((key) => key.startsWith("expected_")).some((key) =>
         !Number.isInteger(body[key]) || body[key] < 0 || body[key] > 0x7fffffff) ||
-      (fixture && (body.expected_duel_rev !== 0 || typeof body.fixture_id !== "string")) ||
-      (!firmware && !opening && !fixture && typeof body.duel_id !== "string") ||
+      ((fixture || reissue) && body.expected_duel_rev !== 0) || (fixture && typeof body.fixture_id !== "string") ||
+      (!firmware && !opening && !fixture && !reissue && typeof body.duel_id !== "string") ||
       (firmware && (!firmwareAllowlistValid(body.allowlist) ||
         body.reason !== body.reason?.trim() ||
         (body.duel_id !== null && !/^[0-9a-f]{16}$/.test(body.duel_id)) ||
         (body.duel_id === null && body.expected_duel_rev !== 0) ||
         (catalog && (!Object.hasOwn(FIRMWARE_PROFILES, body.profile) || typeof body.replace_existing !== "boolean")))) ||
-      ((firmware || closingWord || body.action === "cancel") &&
+      ((firmware || closingWord || body.action === "cancel" || reissue) &&
         (body.confirmed !== true || typeof body.reason !== "string" ||
         body.reason.trim().length < 8 || body.reason.length > 240))) {
     throw new Error("Corps de reprise invalide : aucune commande envoyée");

@@ -47,7 +47,8 @@ notification.
 ## Transport and delivery guarantees
 
 The production path is ESP-NOW between Buddies and Gateway, then compact JSON
-Lines over USB serial to Admin. USB uses 115200 baud, 8N1, LF-terminated lines
+Lines over USB serial to Admin. USB uses 921600 baud (115200 is selectable for
+older Gateway firmware), 8N1, LF-terminated lines
 up to 1024 bytes. ESP-NOW messages are limited to 250 bytes. The Gateway
 broadcasts downlink commands; Buddies send uplink messages to the Gateway.
 No Wi-Fi access point or phone connection is required for the game radio.

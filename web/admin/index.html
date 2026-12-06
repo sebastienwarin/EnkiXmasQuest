@@ -120,6 +120,13 @@
           <label><input id="race-cancel-confirmed" type="checkbox"> Je confirme l'annulation.</label>
           <button id="race-cancel" class="danger">Annuler le duel</button>
         </details>
+        <details id="race-reissue-panel"><summary>Secours : réémettre les IDLE non confirmés</summary>
+          <p>Pour un ACK IDLE perdu ou une Gateway redémarrée : nouvelles commandes (nouvel identifiant, révision supérieure).
+            Les anciennes sont annulées ; leurs ACK tardifs ne seront jamais comptés. Aucun ACK n’est présumé.</p>
+          <label>Motif obligatoire (8 à 240 caractères)<input id="race-reissue-reason" minlength="8" maxlength="240"></label>
+          <label><input id="race-reissue-confirmed" type="checkbox"> Je confirme la réémission.</label>
+          <button id="race-reissue" class="secondary">Réémettre les IDLE manquants</button>
+        </details>
       </details>
       <details id="race-calendar-panel"><summary>Calendrier officiel, bonus figés &amp; classement</summary>
         <p id="race-calendar-summary"></p><ul id="race-calendar"></ul>
@@ -196,9 +203,6 @@
         <button id="archive" class="danger">Archiver la session</button>
       </details>
       <p id="archive-status" role="status"></p>
-      <details><summary>Actions non livrées : secours avancés</summary>
-        <p>Validation exceptionnelle, remplacement, pause/reprise et célébration : routes absentes du backend livré. Aucun état simulé ni contournement du serveur.</p>
-      </details>
     </section>
     <div class="section-heading tools-heading"><h2>Outils techniques</h2><span>Accès, transport &amp; diagnostic</span></div>
     <details id="access-panel" class="tool-panel" open>
@@ -234,7 +238,21 @@
         <button id="disconnect" class="secondary">Libérer le port USB (PlatformIO)</button>
         <button id="status" class="secondary">Interroger HOST_STATUS</button>
       </div>
+      <label>Débit USB Gateway <select id="baud-rate">
+        <option value="921600">921600</option>
+        <option value="115200">115200</option>
+      </select></label>
+      <p id="usb-close-status" role="alert"></p>
       <p id="capabilities"></p>
+      <details id="epoch-archive-panel"><summary>Secours : archiver l’ancienne epoch SHAKE locale</summary>
+        <p>Après un redémarrage Gateway ou un incident RX, les lignes SHAKE de l’ancienne epoch bloquent la voie ordonnée.
+          Le serveur audite l’archivage et le refuse tant qu’un duel non terminé ou un bail actif dépend de cette epoch.
+          Aucune secousse n’est reconstruite ; les lignes restent dans l’archive locale du navigateur.</p>
+        <p id="epoch-archive-status"></p>
+        <label>Motif obligatoire (8 à 240 caractères)<input id="epoch-archive-reason" minlength="8" maxlength="240"></label>
+        <label><input id="epoch-archive-confirmed" type="checkbox"> Je confirme l’archivage.</label>
+        <button id="epoch-archive" class="danger">Archiver l’ancienne epoch</button>
+      </details>
       <dl id="diagnostics"></dl>
       <details><summary>Simulateur Gateway (session de test uniquement)</summary>
         <p>Aucune validation métier locale : les appareils simulés sont réellement inscrits dans PocketBase.

@@ -257,21 +257,27 @@ async function main(binary) {
         race_firmware_allowlist: [physical, virtual] } });
     await renew();
     const ingress = (await records("quest_race_ingress"))[0], original = JSON.parse(ingress.data_json);
-    for (const [fault, code] of [
-      [{ compatible: false }, "TRANSPORT_UNHEALTHY"], [{ lost: 1 }, "TRANSPORT_UNHEALTHY"],
-      [{ health_at: Date.now() - 4000 }, "TRANSPORT_UNHEALTHY"],
-      [{ lease_until: Date.now() - 1 }, "TRANSPORT_UNHEALTHY"],
-      [{ calibration: null }, "CLOCK_INVALID"],
-      [{ high_r: 1, gap_since: Date.now() - 2100 }, "RX_GAP"],
-      [{ high_r: 1, gap_since: Date.now() }, "RX_PENDING"],
+    for (const [fault, code, detail] of [
+      [{ compatible: false }, "TRANSPORT_UNHEALTHY", "LANE_INCOMPATIBLE"], [{ lost: 1 }, "TRANSPORT_UNHEALTHY", "RX_LOSS"],
+      [{ lost: 4, lost_baseline: 3 }, "TRANSPORT_UNHEALTHY", "RX_LOSS"],
+      [{ incident: { reason: "DROPPED", r: 1, at: Date.now() } }, "TRANSPORT_UNHEALTHY", "TRANSPORT_INCIDENT"],
+      [{ health_at: Date.now() - 4000 }, "TRANSPORT_UNHEALTHY", "HEALTH_STALE"],
+      [{ lease_until: Date.now() - 1 }, "TRANSPORT_UNHEALTHY", "LEASE_EXPIRED"],
+      [{ calibration: null }, "CLOCK_INVALID", "CLOCK_MISSING"],
+      [{ high_r: 1, gap_since: Date.now() - 2100 }, "RX_GAP", "RX_GAP"],
+      [{ high_r: 1, gap_since: Date.now() }, "RX_PENDING", "RX_PENDING"],
     ]) {
       await patch("quest_race_ingress", ingress.id, { data_json: JSON.stringify({ ...original, ...fault }) });
       state = await snapshot();
       assert.equal(state.race.private.readiness, "TRANSPORT_NOT_READY");
       assert.equal(state.race.private.readiness_details.transport_reason, code);
+      assert.equal(state.race.private.readiness_details.transport_detail.code, detail);
       assert.equal(state.race.private.readiness_details.participants.length, 10);
       await start();
     }
+    // A historical loss absorbed by the baseline no longer blocks; only new losses do.
+    await patch("quest_race_ingress", ingress.id, { data_json: JSON.stringify({ ...original, lost: 3, lost_baseline: 3 }) });
+    assert.notEqual((await snapshot()).race.private.readiness_details.transport_reason, "TRANSPORT_UNHEALTHY");
     await patch("quest_race_ingress", ingress.id, { data_json: JSON.stringify(original) });
     const clockRow = (await request(url, "/api/collections/quest_race_clock/records", { token: superuser })).items[0];
     await patch("quest_race_clock", clockRow.id, { last_tick: Date.now() - 3000 });
