@@ -6,25 +6,48 @@
 
 # ENKI Christmas Quest
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+> **70 connected Christmas trees. One team. One collective adventure.**
 
-> **70 participants. 70 connected Christmas trees. One collective adventure.**
+[![Source code license: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
 
-ENKI Christmas Quest turns Enki's Christmas team event into an interactive
-adventure combining DIY electronics, multiplayer challenges and the world of
-connected homes. Each participant builds, personalizes and brings to life a
-**Pixel Buddy**: a little tree that becomes a game companion, a connected
-object and a gift to keep.
+What happens when a tech team turns its Christmas party into a real-world
+multiplayer game?
+
+On December 8, 2026, the ENKI team brought that idea to life through ENKI
+Christmas Quest, an interactive adventure combining DIY electronics,
+embedded systems, multiplayer challenges and the world of connected homes.
+At its heart is the **Pixel Buddy**: a customizable 3D-printed Christmas tree
+powered by a Waveshare ESP32-S3, designed to become a game controller, a
+connected companion and a personal gift to take home.
 
 <p align="center">
-  <img src="assets/media/pixel-buddy-hero.png" alt="An illuminated Pixel Buddy beside an ENKI battery" width="800">
+  <strong><a href="#getting-started">Getting started</a></strong> ·
+  <a href="#experience">The experience</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
+
+<p align="center">
+  <img src="assets/media/pixel-buddy-hero.png" alt="An illuminated Pixel Buddy beside an ENKI battery" width="100%">
 </p>
 <p align="center"><em>Meet the Pixel Buddy: a personal creation with a collective mission.</em></p>
 
+## The Quest in action
+
+<p align="center">
+  <img src="assets/media/event/event-buddies-in-action.jpg" alt="Several participants holding and interacting with illuminated Pixel Buddies" width="100%">
+</p>
+
+<p align="center">
+  <img src="assets/media/event/event-sleigh-race-public.webp" alt="Animated footage of the real Christmas Quest sleigh race on the shared screen" width="49%">
+  <img src="assets/media/event/event-workshop-readme.jpg" alt="Participants preparing printed tree parts together around a workshop table" width="49%">
+</p>
+<p align="center"><em>From crafting individual Pixel Buddies to playing together — real moments from December 8, 2026.</em></p>
+
+<a id="experience"></a>
 ## The experience
 
-Designed for a Christmas event with 70 colleagues and their Buddies, the quest
-starts with a handful of parts and ends with a room working together.
+The quest began with a handful of parts and ended with a room working together.
 
 ### 1. Light up Christmas
 
@@ -36,6 +59,11 @@ in a shared adventure.
 The idea is simple: make something together, discover the people around you
 and bring a forest of little lights to life.
 
+<p align="center">
+  <img src="assets/media/event/event-workshop-setup.jpg" alt="Rows of prepared Pixel Buddy enclosures and components laid out for the event fleet" width="100%">
+</p>
+<p align="center"><em>Seventy little trees, ready for their own adventure.</em></p>
+
 ### 2. Build your Buddy
 
 At first, participants discover 3D-printed pieces and decorations without
@@ -44,26 +72,31 @@ them freely. A star, a trunk and little ornaments turn the same set of parts
 into a creation with its own personality.
 
 <p align="center">
-  <img src="assets/media/pixel-buddy-kit.jpg" alt="Pixel Buddy kit with printed parts, circuit board, USB cable and ENKI battery" width="33%">
-  <img src="assets/media/pixel-buddy-parts.jpg" alt="Undecorated 3D-printed tree, trunk and star" width="39%">
+  <img src="assets/media/pixel-buddy-kit-readme.jpg" alt="Pixel Buddy kit with printed parts, circuit board, USB cable and ENKI battery" width="34%">
+  <img src="assets/media/pixel-buddy-parts-readme.jpg" alt="Undecorated 3D-printed tree, trunk and star" width="40%">
   <img src="assets/media/pixel-buddy-parts-decorated.png" alt="Decorated Pixel Buddy enclosure before the electronics are fitted" width="22%">
 </p>
 <p align="center"><em>From a set of pieces to a tree with its own personality.</em></p>
+<p align="center">
+  <img src="assets/media/event/event-customization-readme.jpg" alt="A participant decorating a Pixel Buddy with colorful ornaments" width="49%">
+  <img src="assets/media/event/event-personalized-tree-readme.jpg" alt="A participant showing a finished, personalized Pixel Buddy" width="49%">
+</p>
+<p align="center"><em>Each participant added their own colors and details to the shared design.</em></p>
 
 ### 3. Bring it to life
 
 Then comes a second surprise: a **Waveshare ESP32-S3-Matrix** board, ready to
-fit behind the opening. Its 8×8 RGB display and motion sensor give the tree
-new possibilities. The host hands out ENKI batteries, and the first USB
-connection lights up each creation. The handmade tree becomes a Pixel Buddy,
-ready to join the adventure.
+fit behind the opening. Its 8×8 matrix of 64 RGB LEDs and 6-axis IMU
+(three-axis accelerometer and gyroscope) give the tree new possibilities.
+The host hands out ENKI batteries, and the first USB connection lights up
+each creation. The handmade tree becomes a Pixel Buddy, ready to join the
+adventure.
 
 <p align="center">
-  <img src="assets/media/pixel-buddy-board.jpg" alt="Waveshare board fitted to the back of the printed tree" width="24%">
-  <img src="assets/media/pixel-buddy-rear.jpg" alt="Rear view of the assembled Pixel Buddy with its electronic board" width="17%">
-  <img src="assets/media/pixel-buddy-decorated.png" alt="Finished decorated Pixel Buddy with its LED matrix illuminated" width="53%">
+  <img src="assets/media/illustrations/insert-the-board.png" alt="Illustration showing how the Waveshare board fits into the back of the tree, with the USB connector facing down" width="49%">
+  <img src="assets/media/illustrations/wake-up-your-buddy.png" alt="Illustration showing a USB power bank bringing the Pixel Buddy to life" width="49%">
 </p>
-<p align="center"><em>The board slots into the tree; the matrix brings it to life.</em></p>
+<p align="center"><em>Fit the board with USB facing down, then connect USB power to light up the matrix.</em></p>
 
 ### 4. Join the Quest
 
@@ -73,20 +106,16 @@ Center** shows the room's progress. The operator freezes the roster and the
 server assigns teams and clues before starting the game.
 
 <p align="center">
-  <img src="assets/media/registration-waiting.png" alt="Control Center registration screen showing the collective tree" width="700">
+  <img src="assets/media/event/event-ready-to-play-readme.jpg" alt="A participant watches the shared Christmas Quest screen during the event" width="42%">
+  <a href="assets/media/registration-waiting.png"><img src="assets/media/registration-waiting.png" alt="Sample Control Center registration screen showing the collective tree" width="56%"></a>
 </p>
-<p align="center"><em>Each connected Buddy adds a light to the shared tree.</em></p>
+<p align="center"><em>Real event moment beside a sample Control Center state: each registered Buddy adds a light to the shared tree.</em></p>
 
 ### 5. The Christmas challenges
 
 **A little skill.** After the host starts the game, participants tilt their
 Buddy to guide a blue pixel onto a target and hold it there for five seconds.
 The tree is now a game controller as well as a display.
-
-<p align="center">
-  <img src="assets/media/pixel-buddy-handheld.png" alt="An illuminated Pixel Buddy held in one hand" width="360">
-</p>
-<p align="center"><em>A connected companion, small enough to play with in your hand.</em></p>
 
 **Find your people.** A shake reveals a team marker, a position and a letter.
 Participants compare clues, find their teammates and assemble a secret word.
@@ -95,30 +124,26 @@ phone. The server checks the word and the Control Center celebrates the
 result.
 
 <p align="center">
-  <img src="assets/media/team-ui-flow.gif" alt="Team page demonstration on a phone, from team selection to word submission" width="19%">
-  <img src="assets/media/team-word-success.gif" alt="Control Center demonstration of a word success and team progress" width="74%">
+  <img src="assets/media/event/event-team-challenge.jpg" alt="Participants using their physical Pixel Buddies together during a team challenge" width="100%">
 </p>
-<p align="center"><em>From the team's phone to a shared moment on the big screen.</em></p>
+<p align="center"><em>Teams compared clues and used their Buddies together during the real challenge.</em></p>
 
 <p align="center">
-  <img src="assets/media/challenge1-ranking.png" alt="Example Control Center standings for the word challenge" width="700">
+  <a href="assets/media/team-ui-flow.gif"><img src="assets/media/team-ui-flow.gif" alt="Team page demonstration on a phone, from team selection to word submission" width="20.2%"></a>
+  <a href="assets/media/team-word-success.gif"><img src="assets/media/team-word-success.gif" alt="Control Center demonstration of a word success and team progress" width="77.8%"></a>
 </p>
-<p align="center"><em>Teams see their progress as the words are found.</em></p>
+<p align="center"><em>Interface demo: from the team's phone to the shared screen.</em></p>
 
 **Race together.** Next come head-to-head sleigh duels. Each team follows its
 own sequence of personal symbols; players shake their Buddies when their turn
 comes. The Control Center brings the race to life while the server validates
-the gestures and keeps the official standings.
+the gestures and keeps the official standings. The championship closes with a
+shared podium.
 
 <p align="center">
-  <img src="assets/media/sleigh-race-flow.gif" alt="Control Center demonstration of a sleigh duel and its result" width="700">
+  <img src="assets/media/sleigh-race-flow.gif" alt="Control Center demonstration of a sleigh duel and its result" width="100%">
 </p>
-<p align="center"><em>A duel unfolds on the shared screen.</em></p>
-
-<p align="center">
-  <img src="assets/media/championship-ranking.png" alt="Example sleigh championship standings and podium" width="700">
-</p>
-<p align="center"><em>The championship brings the teams back together for the podium.</em></p>
+<p align="center"><em>Interface demo: a sleigh duel from start to result.</em></p>
 
 ### 6. The Grand Finale
 
@@ -129,26 +154,56 @@ the countdown and a celebratory scene, creating a moment for a group photo
 while shared commands coordinate the Buddies' finale animations.
 
 <p align="center">
-  <img src="assets/media/finale-progress.png" alt="Control Center demonstration of collective finale progress" width="700">
+  <img src="assets/media/finale-climax.gif" alt="Control Center demonstration of the nearly lit tree, countdown and finale celebration" width="100%">
 </p>
-<p align="center"><em>Individual actions build one collective tree.</em></p>
+<p align="center"><em>Interface demo: the last lights come together, the countdown begins and the star lights up.</em></p>
+
+### 7. Take the adventure home
+
+As a final surprise, a dedicated demonstration showed how a Pixel Buddy could
+also be controlled through the ENKI smart-home ecosystem, like a connected
+light. That event demonstration was separate from this open-source
+repository: ENKI eSDK integration is not implemented in the public firmware.
+
+Every participant took home their personalized Pixel Buddy. Add its optional
+ornament loop to hang it on the tree, or use the printed desktop stand to
+display it year-round.
 
 <p align="center">
-  <img src="assets/media/finale-climax.gif" alt="Control Center demonstration of the countdown and illuminated finale" width="700">
+  <img src="assets/media/event/event-buddy-home-public.jpg" alt="A participant's illuminated Pixel Buddy hanging on a Christmas tree, with its printed stand visible below" width="29.1%">
+  <a href="assets/media/illustrations/take-your-buddy-home.png"><img src="assets/media/illustrations/take-your-buddy-home.png" alt="Illustration of the personalized Pixel Buddy displayed as a tree ornament or on its desktop stand" width="68.9%"></a>
 </p>
-<p align="center"><em>One countdown, one room, one illuminated finale.</em></p>
-
-At the end, each participant takes home their own Pixel Buddy: a unique object
-made by hand and a reminder of an adventure shared with everyone in the room.
+<p align="center"><em>A real Buddy beside the take-home idea: your creation, on the tree or on your desk.</em></p>
 
 ## Behind the experience
+
+<a id="architecture"></a>
+### System architecture
+
+<p align="center">
+  <a href="assets/media/illustrations/system-architecture.png"><img src="assets/media/illustrations/system-architecture.png" alt="ENKI Christmas Quest architecture: Pixel Buddies communicate over ESP-NOW with the Gateway; Admin bridges USB serial to authoritative PocketBase; Team and Control Center read game state; Quest Clock monitors timed operations; Virtual Buddy Hub supports simulation" width="100%"></a>
+</p>
+
+**PocketBase** validates words and game events and is the source of truth for
+assignments, accepted events, game phases and results. **Team** is the mobile
+word-submission page; **Control Center** turns public game state into the
+room's shared display.
+Clients read REST snapshots, including after reconnecting; SSE notifications
+only tell them to fetch fresh state. The separate **Quest Clock** service
+monitors timed operations.
+
+See [Architecture](docs/Architecture.md) for the full Mermaid view,
+component boundaries and delivery guarantees, and
+[Technical Contracts](TECHNICAL_CONTRACTS.md) for message shapes.
 
 ### Pixel Buddy: a little tree with a lot to do
 
 The custom 3D-printed enclosure holds a Waveshare ESP32-S3-Matrix board, an
-8×8 RGB LED matrix and an accelerometer. USB power keeps it portable with a
-battery. Tilting, shaking and holding the tree upright become natural game
-gestures; the matrix turns feedback, clues and celebrations into pixels.
+8×8 matrix of 64 RGB LEDs and a QMI8658 6-axis IMU (three-axis accelerometer
+and gyroscope). The public game firmware uses the accelerometer to detect
+tilt, shake and orientation locally and sends compact events instead of
+streaming IMU data. USB power keeps the Buddy portable with a battery, while
+the matrix displays feedback, clues and celebrations.
 
 A single PlatformIO/Arduino firmware serves every Buddy. Each device has a
 stable hardware identity; the server assigns its team, color, position,
@@ -157,112 +212,140 @@ logic is kept separate from hardware adapters.
 
 ### Radio, Gateway and real-time orchestration
 
-ESP-NOW connects the Buddies to a **Gateway** without requiring a venue Wi-Fi
-access point for game radio. The Gateway bridges radio traffic over USB serial
-to **Admin**, the operator console. Admin prepares sessions, manages game
-actions and forwards messages to **PocketBase**, the authoritative backend.
+ESP-NOW connects the Buddies to an **ESP32 Gateway** without requiring a venue
+Wi-Fi access point for game radio. The Gateway passes radio messages to
+**Admin** over USB serial, and Admin relays them to PocketBase.
 
-PocketBase owns assignments, accepted events, results and game phases.
-**Team** gives participants a mobile word-submission page; **Control Center**
-turns the public state into the room's shared display. REST snapshots keep the
-interfaces consistent, while realtime/SSE notifications prompt them to refresh.
+### Admin application
+
+Admin is the operator console for preparing sessions, controlling game phases
+and monitoring fleet status.
 
 <p align="center">
-  <img src="assets/media/admin-live-session.png" alt="Admin dashboard showing an example championship session" width="700">
+  <img src="assets/media/admin-live-session.png" alt="Admin dashboard showing an example championship session" width="100%">
 </p>
-<p align="center"><em>Admin brings session controls and live operational information together.</em></p>
+<p align="center"><em>Example championship session in Admin.</em></p>
 
-### Virtual Buddy Hub and the Enki ecosystem
+### Virtual Buddy Hub
 
 The **Virtual Buddy Hub** runs multiple virtual Buddy identities through one
 shared ESP-NOW radio, making it possible to exercise session and radio flows
 without preparing a full fleet.
 
-The project is inspired by the Enki connected-home ecosystem. The independent
-[BLE Test](web/ble-test/README.md) utility explores colors, animations and
-simulated lighting controls. Looking ahead, ENKI eSDK integration could bring
-the Buddy into that ecosystem; it is not implemented in the current firmware.
+### BLE Test: a separate debug utility
 
-## System architecture
+The independent [BLE Test](web/ble-test/README.md) utility uses a development
+GATT profile to explore colors, animations and lighting controls. It is
+separate from both production ESP-NOW firmware and ENKI eSDK provisioning.
 
-```mermaid
-flowchart LR
-    P[Pixel Buddies] <-->|ESP-NOW| G[Gateway]
-    G <-->|USB serial / JSONL| A[Admin bridge]
-    A <-->|Authenticated API| B[PocketBase]
-    T[Team] <-->|REST| B
-    C[Control Center] -->|REST snapshots| B
-    B -->|SSE invalidation| C
-    B -->|SSE invalidation| T
-    V[Virtual Buddy Hub<br/>test tool] -. one-radio test traffic .-> G
-```
+### Engineering highlights
 
-For example, a shake travels from Buddy to Gateway, through Admin's bridge,
-then to PocketBase for validation. The Control Center refreshes the
-authoritative snapshot and displays the result. See
-[Architecture](docs/Architecture.md) and
-[Technical Contracts](TECHNICAL_CONTRACTS.md) for the details.
-
-## Engineering highlights
-
-- **Multi-device orchestration:** designed for an event of 70 participants,
-  each Buddy has a stable hardware identity, discovers the Gateway and receives
-  a dynamic team assignment. Together, they enable real-time interactions and
-  coordinated collective scenes.
-- **Motion without a data stream:** tilt, shake and orientation are recognized
-  locally; compact events travel over ESP-NOW instead of continuous IMU data.
 - **A resilient event path:** bounded retries, acknowledgements,
   deduplication and resynchronization help Buddies and the bridge recover.
   Race gestures use ordered ingestion so the server can process the original
   sequence consistently.
-- **One source of truth:** PocketBase validates words and game events, owns
-  progression and results, and lets browsers reconnect to current state.
 - **Simulation and tests:** shared protocol fixtures, C++ host tests, backend
   and web tests, and the Virtual Buddy Hub make different parts of the
   experience easier to exercise.
 - **Preparing a fleet:** common firmware builds and a guarded Windows flash
   station support repeatable device preparation.
 - **CI/CD:** Gitea Actions workflows run selected tests, build images and
-  perform smoke checks; optional image publication is separate from deployment.
+  perform smoke checks. When the registry is configured, successful Gitea
+  default-branch runs publish tagged images; deployment remains a separate
+  manual step.
 
+### Built with AI-assisted engineering
+
+AI assisted the design, firmware, web applications, tests and documentation.
+Hands-on electronics, rapid prototyping and real-world testing shaped the
+experience alongside it.
+
+## The project in numbers
+
+<table>
+  <tr>
+    <td align="center" width="33%"><strong>70</strong><br>Buddies<br>made</td>
+    <td align="center" width="33%"><strong>3</strong><br>firmware<br>projects</td>
+    <td align="center" width="33%"><strong>4</strong><br>web apps</td>
+  </tr>
+  <tr>
+    <td align="center"><strong>3</strong><br>Docker<br>services</td>
+    <td align="center"><strong>18</strong><br>PocketBase<br>collections</td>
+    <td align="center"><strong>591</strong><br>auto&shy;mated<br>test cases</td>
+  </tr>
+</table>
+
+The automated test count combines 422 Node.js and 27 Python cases from earlier
+validation with 142 registered native C++ host cases. It excludes device runs,
+trace replays and standalone smoke runs.
+
+<a id="getting-started"></a>
 ## Getting started
 
 ### Explore — preview the interfaces
 
-With **Node.js 22+**, run the deterministic previews without hardware or
-PocketBase:
+With **Node.js 22+**, run the deterministic previews without physical
+hardware or PocketBase. Start each command in its own PowerShell window:
 
 ```powershell
 node tools\Preview-ControlCenter.cjs 8790
+```
+
+```powershell
 node tools\Preview-TeamAdmin.cjs 8791
 ```
 
 Open `http://127.0.0.1:8790/control-center/` for the Control Center and
 `http://127.0.0.1:8791/` for Team and Admin. The previews use sample scenarios.
-See the [Development guide](docs/Development.md#choose-a-reproducible-path).
+See the [Development guide](docs/Development.md#team-and-control-center-previews).
 
-### Experiment — try a Pixel Buddy
+### Build your own Pixel Buddy
 
-Use a compatible **Waveshare ESP32-S3-Matrix**, PlatformIO CLI and Chrome on
-Windows or Android. Build the separate BLE test profile:
+**Hardware:** Waveshare ESP32-S3-Matrix, plus a USB data cable (not a
+charge-only cable). A printed enclosure, decorations and a USB power bank are
+optional. No enclosure STL/3MF or editable design file is currently included
+or linked in this repository.
+
+Install **PlatformIO Core/CLI** and build the separate debug profile from the
+repository root:
 
 ```powershell
 pio run --project-dir firmware\pixel-buddy -e quest-debug
 ```
 
-This compiles without flashing. For the manual upload and browser setup,
-including Android HTTPS requirements, see the
-[Pixel Buddy guide](firmware/pixel-buddy/README.md) and
-[BLE Test](web/ble-test/README.md). BLE Test is a development utility,
-distinct from production game transport.
+To upload manually, replace `COM5` with the port shown for the board in
+Windows Device Manager:
 
-### Reproduce — run the full stack
+```powershell
+pio run --project-dir firmware\pixel-buddy -e quest-debug --target upload --upload-port COM5
+```
 
-Follow the [Development guide](docs/Development.md) and component guides for
-the local PocketBase stack, web interfaces and firmware builds. The software
-path uses Node.js 22+, PlatformIO, a C++ host compiler and Docker Compose;
-physical play also needs compatible Buddies and a Gateway. Use an isolated
-PocketBase instance and explicitly verify Admin's target before signing in.
+The board normally enters its bootloader automatically. If upload cannot
+connect, hold **BOOT**, tap **RESET**, release **BOOT**, then retry; the port
+may change. This `quest-debug` build enables the BLE Test GATT utility and is
+**not** the production ESP-NOW multiplayer firmware.
+
+Serve the BLE Test page locally from the repository root (Python 3 required):
+
+```powershell
+py -m http.server 8765 --bind 127.0.0.1 --directory web\ble-test
+```
+
+Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) in Chrome on Windows,
+select **Connect**, and grant Bluetooth permission. Web Bluetooth requires a
+supported Chrome browser and a secure context; localhost qualifies. The page
+can control the debug Buddy's light mode, color, brightness, white tone,
+scenes and temporary animations. On Android, serve it over trusted HTTPS.
+See the [Pixel Buddy guide](firmware/pixel-buddy/README.md) and
+[BLE Test guide](web/ble-test/README.md) for profile details and limitations.
+
+### Run your own Christmas Quest
+
+Full-stack deployment combines the Gateway, PocketBase and Quest Clock, the
+web applications and physical Buddies. Start with the
+[Development guide](docs/Development.md) and component guides. Use an isolated
+PocketBase instance, explicitly set and verify Admin's target before signing
+in, and follow the guides' safety and configuration precautions.
 
 ## Repository structure
 
@@ -277,15 +360,16 @@ PocketBase instance and explicitly verify Admin's target before signing in.
 | [`assets/media/`](assets/media/) | Project photographs, logo and interface demonstrations. |
 | [`.gitea/workflows/`](.gitea/workflows/) | Gitea Actions workflows. |
 
+<a id="documentation"></a>
 ## Documentation
 
 - [Architecture](docs/Architecture.md), [Development](docs/Development.md),
   [Game specification](GAME_SPEC.md) and
   [Technical contracts](TECHNICAL_CONTRACTS.md)
-- Thematic guides: [Race](docs/Race.md),
-  [Bridge Reliability](docs/Bridge-Reliability.md),
-  [Session Operations](docs/Session-Operations.md),
-  [Diagnostics](docs/Diagnostics.md),
+- Thematic guides: [Sleigh Race](docs/Race.md),
+  [Ordered radio transport](docs/Bridge-Reliability.md),
+  [Session lifecycle](docs/Session-Operations.md),
+  [Radio diagnostics](docs/Diagnostics.md),
   [Final Illumination](docs/Final-Illumine-Noel.md) and
   [Radio Control](docs/Radio-Control.md)
 - Component guides:
@@ -296,16 +380,19 @@ PocketBase instance and explicitly verify Admin's target before signing in.
   [Admin](web/admin/README.md), [Team](web/team/README.md),
   [Control Center](web/control-center/README.md) and
   [BLE Test](web/ble-test/README.md)
-- [Gitea CI/CD](docs/Gitea-CI-CD.md) and
+- [Gitea Web workflow](.gitea/workflows/web.yaml),
+  [Gitea PocketBase workflow](.gitea/workflows/pocketbase.yaml) and
   [Web deployment](web/DEPLOYMENT.md)
+
+## Acknowledgments
+
+Thank you to the ENKI team for making the event possible, and to every
+participant who built a Buddy, joined the challenges and brought the shared
+adventure to life.
 
 ## Brand and license
 
-The source code is licensed under the [MIT License](LICENSE),
-copyright 2026 Sébastien Warin.
-
-The ENKI name and visual identity are subject to applicable
-trademark rights and are not covered by the MIT License.
-
-Third-party components and media remain subject to their
-respective rights, licenses and attribution requirements.
+The source code is licensed under the [MIT License](LICENSE). The ENKI name,
+logo and visual identity, along with event photographs, remain subject to
+separate trademark, image and publication rights; the source-code license
+does not grant those rights.
