@@ -303,8 +303,19 @@ See the [Development guide](docs/Development.md#team-and-control-center-previews
 
 **Hardware:** Waveshare ESP32-S3-Matrix, plus a USB data cable (not a
 charge-only cable). A printed enclosure, decorations and a USB power bank are
-optional. No enclosure STL/3MF or editable design file is currently included
-or linked in this repository.
+optional.
+
+#### 3D printing
+
+The original 3D-printable parts are available in
+[`hardware/3d-print/`](hardware/3d-print/):
+
+- [Christmas tree](hardware/3d-print/Sapin.stl)
+- [Trunk](hardware/3d-print/buche%20tree.stl)
+- [Star](hardware/3d-print/star.stl)
+- [Desktop stand](hardware/3d-print/socle%20de%20sapin.stl)
+
+Print, assemble and customize your own Pixel Buddy!
 
 Install **PlatformIO Core/CLI** and build the separate debug profile from the
 repository root:
@@ -352,6 +363,7 @@ in, and follow the guides' safety and configuration precautions.
 | Path | Contents |
 | --- | --- |
 | [`firmware/`](firmware/) | Pixel Buddy, Gateway and Virtual Buddy Hub firmware. |
+| [`hardware/`](hardware/) | 3D-printable Pixel Buddy enclosure and accessories. |
 | [`backend/pocketbase/`](backend/pocketbase/) | Server hooks, migrations and local backend setup. |
 | [`web/`](web/) | Admin, Team, Control Center, BLE test utility and deployment files. |
 | [`docs/`](docs/) | Architecture, development and thematic technical guides. |
@@ -389,6 +401,10 @@ in, and follow the guides' safety and configuration precautions.
 Thank you to the ENKI team for making the event possible, and to every
 participant who built a Buddy, joined the challenges and brought the shared
 adventure to life.
+
+Thanks also to [Dagoma](https://www.dagoma3d.com/), our 3D printing partner,
+for designing and printing the 70 Pixel Buddy enclosures and sharing the
+original STL files with the community.
 
 ## Brand and license
 

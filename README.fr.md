@@ -314,8 +314,19 @@ scénarios d'exemple. Voir le
 
 **Matériel :** Waveshare ESP32-S3-Matrix et câble USB de données (pas un
 câble réservé à la recharge). Boîtier imprimé, décorations et batterie USB
-sont facultatifs. Aucun modèle 3D du boîtier au format STL ou 3MF, ni fichier
-de conception modifiable, n'est actuellement inclus ou référencé dans ce dépôt.
+sont facultatifs.
+
+#### Impression 3D
+
+Les pièces originales à imprimer en 3D sont disponibles dans
+[`hardware/3d-print/`](hardware/3d-print/) :
+
+- [Sapin](hardware/3d-print/Sapin.stl)
+- [Tronc](hardware/3d-print/buche%20tree.stl)
+- [Étoile](hardware/3d-print/star.stl)
+- [Support de bureau](hardware/3d-print/socle%20de%20sapin.stl)
+
+Imprimez, assemblez et personnalisez votre propre Pixel Buddy !
 
 Installez **PlatformIO Core/CLI** et compilez le profil de développement
 distinct depuis la racine du dépôt :
@@ -366,6 +377,7 @@ de configuration des guides.
 | Chemin | Contenu |
 | --- | --- |
 | [`firmware/`](firmware/) | Firmwares Pixel Buddy, Gateway et Virtual Buddy Hub. |
+| [`hardware/`](hardware/) | Boîtier Pixel Buddy et accessoires imprimables en 3D. |
 | [`backend/pocketbase/`](backend/pocketbase/) | Hooks serveur, migrations et configuration locale du backend. |
 | [`web/`](web/) | Admin, Team, Control Center, utilitaire de test BLE et fichiers de déploiement. |
 | [`docs/`](docs/) | Architecture, développement et guides techniques thématiques. |
@@ -403,6 +415,10 @@ de configuration des guides.
 Merci à l'équipe ENKI d'avoir rendu l'événement possible, ainsi qu'à toutes
 les personnes qui ont fabriqué un Buddy, participé aux défis et donné vie à
 cette aventure collective.
+
+Merci également à [Dagoma](https://www.dagoma3d.com/), notre partenaire en
+impression 3D, pour la conception et l'impression des 70 boîtiers Pixel Buddy
+ainsi que pour le partage des fichiers STL originaux avec la communauté.
 
 ## Marque et licence
 
